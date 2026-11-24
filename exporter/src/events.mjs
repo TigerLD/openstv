@@ -1,0 +1,110 @@
+// Event table editing for the GUI: keeps event boundaries meaningful and
+// never silently rewrites instrument summary values.
+import { SorError } from "./errors.mjs";
+
+const GEOMETRY_KEYS = ["endOfPreviousRaw", "startOfCurrentRaw", "endOfCurrentRaw", "startOfNextRaw", "peakRaw"];
+
+// Boundaries are the midpoints between neighbouring event peaks; the first
+// event starts at the trace origin, the last one ends at the end of the window.
+export function relayoutEvents(events, rangeRaw) {
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    const peak = ev.distanceRaw;
+    const prevPeak = i > 0 ? events[i - 1].distanceRaw : 0;
+    const nextPeak = i < events.length - 1 ? events[i + 1].distanceRaw : Math.max(rangeRaw, peak);
+    ev.endOfPreviousRaw = prevPeak;
+    ev.startOfCurrentRaw = i === 0 ? 0 : Math.round((prevPeak + peak) / 2);
+    ev.endOfCurrentRaw = i === events.length - 1 ? nextPeak : Math.round((peak + nextPeak) / 2);
+    ev.startOfNextRaw = ev.endOfCurrentRaw;
+    ev.peakRaw = peak;
+  }
+  return events;
+}
+
+export function sortAndNumber(events) {
+  events.sort((a, b) => a.distanceRaw - b.distanceRaw);
+  events.forEach((e, i) => {
+    e.number = i + 1;
+  });
+  return events;
+}
+
+function toRawChecked(distanceM, toRaw, rangeRaw) {
+  const meters = Number(distanceM);
+  if (!Number.isFinite(meters) || meters < 0) throw new SorError("расстояние должно быть неотрицательным числом");
+  const raw = toRaw(meters);
+  if (raw > rangeRaw) throw new SorError("расстояние вне диапазона трассы");
+  return raw;
+}
+
+function applyFields(ev, payload, toDb1000) {
+  if (payload.spliceLossDb !== undefined) ev.spliceLossDb = toDb1000(payload.spliceLossDb);
+  if (payload.reflectionLossDb !== undefined) ev.reflectionLossDb = toDb1000(payload.reflectionLossDb);
+  if (payload.slopeDbPerKm !== undefined) ev.slopeDbPerKm = toDb1000(payload.slopeDbPerKm);
+  if (payload.comment !== undefined) ev.comment = String(payload.comment ?? "");
+  if (payload.type === "reflection") ev.typeRaw = "1FFFFFLS";
+  else if (payload.type === "loss") ev.typeRaw = "0FFFFFLS";
+}
+
+export function addEvent(events, payload, { toRaw, rangeRaw, toDb1000 }) {
+  const raw = toRawChecked(payload.distanceM, toRaw, rangeRaw);
+  const refl = Number(payload.reflectionLossDb) || 0;
+  events.push({
+    number: events.length + 1,
+    distanceRaw: raw,
+    slopeDbPerKm: toDb1000(payload.slopeDbPerKm || 0),
+    spliceLossDb: toDb1000(payload.spliceLossDb || 0),
+    reflectionLossDb: toDb1000(refl),
+    typeRaw: payload.type === "reflection" || refl < 0 ? "1FFFFFLS" : "0FFFFFLS",
+    comment: String(payload.comment ?? ""),
+    endOfPreviousRaw: 0,
+    startOfCurrentRaw: 0,
+    endOfCurrentRaw: raw,
+    startOfNextRaw: raw,
+    peakRaw: raw,
+  });
+  return { events, geometryChanged: true };
+}
+
+export function deleteEvent(events, index) {
+  const next = events.filter((e) => e.number !== Number(index));
+  if (next.length === events.length) throw new SorError(`событие №${index} не найдено`);
+  return { events: next, geometryChanged: true };
+}
+
+export function updateEvent(events, index, payload, { toRaw, rangeRaw, toDb1000 }) {
+  const ev = events.find((e) => e.number === Number(index));
+  if (!ev) throw new SorError(`событие №${index} не найдено`);
+  let geometryChanged = false;
+  if (payload.distanceM !== undefined) {
+    ev.distanceRaw = toRawChecked(payload.distanceM, toRaw, rangeRaw);
+    geometryChanged = true;
+  }
+  applyFields(ev, payload, toDb1000);
+  return { events, geometryChanged };
+}
+
+// The instrument's total loss / ORL stay exactly as written. Only the loss
+// window is clipped when it no longer covers the edited event list, and the
+// returned flag tells the caller that the values still belong to the
+// instrument, not to the edited events.
+export function refreshSummary(summary, events) {
+  if (!summary || events.length === 0) {
+    return { summary, adjusted: false };
+  }
+  const first = events[0].distanceRaw;
+  const last = events[events.length - 1].distanceRaw;
+  const next = { ...summary };
+  let adjusted = false;
+  if (typeof next.lossStartRaw === "number" && next.lossStartRaw > first) {
+    next.lossStartRaw = first;
+    adjusted = true;
+  }
+  if (typeof next.lossEndRaw === "number" && next.lossEndRaw < last) {
+    next.lossEndRaw = last;
+    adjusted = true;
+  }
+  return { summary: next, adjusted };
+}
+
+export { GEOMETRY_KEYS };

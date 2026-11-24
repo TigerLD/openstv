@@ -19,6 +19,7 @@ import { createSor } from "./generator.mjs";
 import { parseSor } from "./sor.mjs";
 import { toModel } from "./model.mjs";
 import { readTraceData, readTraceEvents, rewriteSor, updateSor } from "./writer.mjs";
+import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, updateEvent } from "./events.mjs";
 
 const VERSION = "1.3.3";
 const SOL_KM_PER_US = 0.299792458;
@@ -816,7 +817,11 @@ async function applyEvent(action) {
       event: eventPayload(),
       outDir: $("#tOutDir").value.trim()
     });
-    log("События сохранены: " + j.out + " · всего " + j.events, "ok");
+    log(
+      "События сохранены: " + j.out + " · всего " + j.events +
+        (j.totalsPreserved ? " · сумма потерь оставлена приборной" : ""),
+      "ok"
+    );
     var keep = selEvent;
     await openTrace(j.out);
     selEvent = keep;
@@ -2457,64 +2462,31 @@ async function handle(req, res, opts = {}) {
     let events = evs.events.map((e) => ({ ...e }));
     const action = String(body.action ?? "");
     const payload = body.event && typeof body.event === "object" ? body.event : {};
+    const rangeRaw = Math.max(1, Math.round(rangeM / metersPerRaw));
+    let geometryChanged = false;
 
-    if (action === "add") {
-      const distanceM = Number(payload.distanceM);
-      if (!isFinite(distanceM) || distanceM < 0 || distanceM > rangeM) {
-        return sendJson(res, 400, { error: "расстояние вне диапазона трассы" });
+    try {
+      if (action === "add") {
+        geometryChanged = addEvent(events, payload, { toRaw, rangeRaw, toDb1000 }).geometryChanged;
+      } else if (action === "delete") {
+        geometryChanged = deleteEvent(events, body.index).geometryChanged;
+      } else if (action === "update") {
+        geometryChanged = updateEvent(events, body.index, payload, { toRaw, rangeRaw, toDb1000 }).geometryChanged;
+      } else {
+        return sendJson(res, 400, { error: "неизвестное действие с событием" });
       }
-      const raw = toRaw(distanceM);
-      const refl = Number(payload.reflectionLossDb) || 0;
-      const ev = {
-        number: events.length + 1,
-        distanceRaw: raw,
-        slopeDbPerKm: toDb1000(payload.slopeDbPerKm || 0),
-        spliceLossDb: toDb1000(payload.spliceLossDb || 0),
-        reflectionLossDb: toDb1000(refl),
-        typeRaw: payload.type === "reflection" || refl < 0 ? "1FFFFFLS" : "0FFFFFLS",
-        comment: String(payload.comment ?? ""),
-        endOfPreviousRaw: raw,
-        startOfCurrentRaw: raw,
-        endOfCurrentRaw: raw,
-        startOfNextRaw: raw,
-        peakRaw: raw,
-      };
-      events.push(ev);
-    } else if (action === "delete") {
-      const index = Number(body.index);
-      events = events.filter((e) => e.number !== index);
-    } else if (action === "update") {
-      const index = Number(body.index);
-      const ev = events.find((e) => e.number === index);
-      if (!ev) return sendJson(res, 400, { error: `событие №${index} не найдено` });
-      if (payload.distanceM !== undefined) {
-        const distanceM = Number(payload.distanceM);
-        if (!isFinite(distanceM) || distanceM < 0 || distanceM > rangeM) {
-          return sendJson(res, 400, { error: "расстояние вне диапазона трассы" });
-        }
-        const raw = toRaw(distanceM);
-        const delta = raw - ev.distanceRaw;
-        ev.distanceRaw = raw;
-        for (const key of ["endOfPreviousRaw", "startOfCurrentRaw", "endOfCurrentRaw", "startOfNextRaw", "peakRaw"]) {
-          if (ev[key] !== undefined) ev[key] = Math.max(0, ev[key] + delta);
-        }
-      }
-      if (payload.spliceLossDb !== undefined) ev.spliceLossDb = toDb1000(payload.spliceLossDb);
-      if (payload.reflectionLossDb !== undefined) ev.reflectionLossDb = toDb1000(payload.reflectionLossDb);
-      if (payload.slopeDbPerKm !== undefined) ev.slopeDbPerKm = toDb1000(payload.slopeDbPerKm);
-      if (payload.comment !== undefined) ev.comment = String(payload.comment ?? "");
-      if (payload.type === "reflection") ev.typeRaw = "1FFFFFLS";
-      else if (payload.type === "loss") ev.typeRaw = "0FFFFFLS";
-    } else {
-      return sendJson(res, 400, { error: "неизвестное действие с событием" });
+    } catch (e) {
+      return sendJson(res, 400, { error: e.message });
     }
 
-    events.sort((a, b) => a.distanceRaw - b.distanceRaw);
-    events.forEach((e, i) => (e.number = i + 1));
+    sortAndNumber(events);
+    if (geometryChanged) relayoutEvents(events, rangeRaw);
+    const { summary, adjusted } = refreshSummary(evs.summary, events);
+    const totalsPreserved = evs.summary !== null;
 
     let out;
     try {
-      out = rewriteSor(buf, { events: { events, summary: evs.summary } });
+      out = rewriteSor(buf, { events: { events, summary } });
     } catch (e) {
       return sendJson(res, 400, { error: `не удалось пересобрать файл: ${e.message}` });
     }
@@ -2524,7 +2496,12 @@ async function handle(req, res, opts = {}) {
     const stem = sourceStem(file);
     const target = join(outDir, `${stem}_events.sor`);
     writeFileSync(target, out);
-    return sendJson(res, 200, { out: target, events: events.length });
+    return sendJson(res, 200, {
+      out: target,
+      events: events.length,
+      totalsPreserved,
+      summaryAdjusted: adjusted,
+    });
   }
 
   if (req.method === "POST" && url.pathname === "/api/span") {

@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startGui } from "../exporter/src/gui.mjs";
+import { parseSor } from "../exporter/src/sor.mjs";
 
 function request(port, { path = "/api/ping", method = "GET", headers = {} } = {}) {
   return new Promise((resolve, reject) => {
@@ -92,4 +95,40 @@ test("API reads only paths selected by the user", async (t) => {
     body: JSON.stringify({ type: "csv", files: Array.from({ length: 1001 }, (_, i) => `f${i}.sor`), out: join(fixtures, "x.csv") }),
   });
   assert.equal(tooMany.status, 413);
+});
+
+test("event editing writes a new trace and keeps the event list ordered", async (t) => {
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  t.after(close);
+  const base = new URL(url).origin;
+  const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+  const dir = mkdtempSync(join(tmpdir(), "openstv-events-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "trace.sor");
+  copyFileSync(join(fixtures, "small.sor"), source);
+
+  // Scanning the folder is what makes it writable through the API.
+  const scan = await fetch(`${base}/api/scan`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-openstv-token": token },
+    body: JSON.stringify({ dir }),
+  }).then((r) => r.json());
+  assert.ok(scan.total >= 1);
+
+  const edited = await fetch(`${base}/api/event`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-openstv-token": token },
+    body: JSON.stringify({ file: source, action: "update", index: 1, event: { comment: "муфта" }, outDir: dir }),
+  });
+  assert.equal(edited.status, 200);
+  const payload = await edited.json();
+  assert.equal(payload.events, parseSor(readFileSync(source)).events.events.length);
+
+  const parsed = parseSor(readFileSync(payload.out));
+  assert.equal(parsed.events.events[0].comment, "муфта");
+  for (let i = 1; i < parsed.events.events.length; i++) {
+    assert.ok(parsed.events.events[i].distanceM >= parsed.events.events[i - 1].distanceM);
+    assert.equal(parsed.events.events[i].number, i + 1);
+  }
+  assert.equal(parsed.checksum.match, true);
 });
