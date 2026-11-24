@@ -6,13 +6,17 @@
 ## Общая структура (v2)
 
 ```
-Map\0 | u16 version (200) | u32 mapSize | u16 ??? | u16 blockCount
+Map\0 | u16 version (200) | u32 mapSize | u16 blockCount
       | entries...
 entry = name\0 | u16 version (200) | u32 size
 body  = name\0 | data...
 ```
 
 - `size` — **полный** размер блока, включая имя и завершающий NUL.
+- `mapSize` — полный размер блока Map (u32). В ранних редакциях этих заметок
+  он ошибочно описывался как два поля `u16`; это ошибка: старшие 16 бит —
+  продолжение того же u32, отдельного поля там нет.
+- `blockCount` включает сам Map.
 - Тела блоков идут подряд сразу после Map; их начало = `mapSize`.
 - Порядок в файле: GenParams, SupParams, FxdParams, KeyEvents, DataPts,
   OTDRUsrParams (необязательный), Cksum.

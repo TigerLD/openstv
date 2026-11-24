@@ -1,19 +1,9 @@
 // Synthetic SOR v2 generator (virtual OTDR). Builds a Bellcore 2.0 file from
 // scratch: Map + GenParams + SupParams + FxdParams + KeyEvents + DataPts + Cksum.
 import { cp1251Encode } from "./cp1251.mjs";
+import { assembleV2 } from "./blocks.mjs";
 
 const SOL_KM_PER_US = 0.299792458;
-
-function crc16ccitt(buf) {
-  let crc = 0xffff;
-  for (const b of buf) {
-    crc ^= b << 8;
-    for (let i = 0; i < 8; i++) {
-      crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
-    }
-  }
-  return crc;
-}
 
 const cstr = (s) => Buffer.concat([cp1251Encode(String(s ?? "")), Buffer.from([0])]);
 const u16 = (v) => {
@@ -111,22 +101,7 @@ function buildData(raw, scaleRaw) {
   return Buffer.concat([head, body]);
 }
 
-function buildMap(blocks) {
-  const entries = blocks.map((b) => {
-    const size = b.name.length + 1 + b.data.length + (b.name === "Cksum" ? 2 : 0);
-    return Buffer.concat([cstr(b.name), u16(1), u32(size)]);
-  });
-  const entriesBuf = Buffer.concat(entries);
-  const size = 12 + entriesBuf.length;
-  return Buffer.concat([
-    Buffer.from("Map\0", "latin1"),
-    u16(2),
-    u16(size),
-    u16(0),
-    u16(blocks.length + 1),
-    entriesBuf,
-  ]);
-}
+
 
 /**
  * Build a synthetic OTDR trace.
@@ -244,9 +219,10 @@ export function createSor(opts = {}) {
     { name: "Cksum", data: Buffer.alloc(0) },
   ];
 
-  const map = buildMap(blocks);
-  const bodies = blocks.flatMap((b) => [cstr(b.name), b.data]);
-  let file = Buffer.concat([map, ...bodies]);
-  file = Buffer.concat([file, u16(crc16ccitt(file))]);
-  return file;
+  const fileBlocks = blocks.map((b) => ({
+    name: b.name,
+    version: b.version ?? 1,
+    body: Buffer.concat([cstr(b.name), b.data]),
+  }));
+  return assembleV2(2, fileBlocks);
 }

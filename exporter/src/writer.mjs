@@ -1,23 +1,12 @@
 // SOR writer: edit metadata blocks and rebuild the file with a fresh CRC.
 // Only v2 files are rewritten; block names and order are preserved.
-import { cp1251Decode, cp1251Encode } from "./cp1251.mjs";
-import { SorError } from "./sor.mjs";
+import { decodeField, encodeField } from "./text.mjs";
+import { SorError } from "./errors.mjs";
+import { assembleV2, readBlockTable } from "./blocks.mjs";
 
 const MAX_POINTS = 5_000_000;
-const MAX_BLOCKS = 1024;
 
-function crc16ccitt(buf) {
-  let crc = 0xffff;
-  for (const b of buf) {
-    crc ^= b << 8;
-    for (let i = 0; i < 8; i++) {
-      crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
-    }
-  }
-  return crc;
-}
-
-const cstr = (s) => Buffer.concat([cp1251Encode(s ?? ""), Buffer.from([0])]);
+const cstr = (s) => Buffer.concat([encodeField(s), Buffer.from([0])]);
 
 function u16(v) {
   const b = Buffer.alloc(2);
@@ -40,72 +29,16 @@ function i32(v) {
   return b;
 }
 
-// Split a v2 file into Map metadata and ordered block bodies.
+// Split a v2 file into ordered blocks; the parser uses the same table reader.
 function readBlocks(buf) {
-  try {
-    let p = 0;
-    const readCstr = () => {
-      const start = p;
-      while (p < buf.length && buf[p] !== 0) p++;
-      const s = buf.toString("latin1", start, p);
-      p++;
-      return s;
-    };
-    const mapName = readCstr();
-    if (mapName !== "Map") throw new SorError("запись поддерживается только для Bellcore 2.0 (блок Map)");
-    const mapVersion = buf.readUInt16LE(p); p += 2;
-    const mapSize = buf.readUInt16LE(p); p += 2;
-    const unknown = buf.readUInt16LE(p); p += 2;
-    const count = buf.readUInt16LE(p); p += 2;
-    if (mapSize < 12 || mapSize > buf.length) throw new SorError(`Map: некорректный размер ${mapSize}`);
-    if (count < 1 || count > MAX_BLOCKS) throw new SorError(`Map: некорректное число блоков ${count}`);
-    const entries = [];
-    for (let i = 0; i < count - 1; i++) {
-      const name = readCstr();
-      if (!name) throw new SorError("Map: пустое имя блока");
-      const version = buf.readUInt16LE(p); p += 2;
-      const size = buf.readUInt32LE(p); p += 4;
-      if (size < name.length + 1) throw new SorError(`Map: блок ${name} короче имени`);
-      entries.push({ name, version, size });
-    }
-    const bodies = [];
-    let off = mapSize;
-    for (const e of entries) {
-      if (off + e.size > buf.length) throw new SorError(`Map: блок ${e.name} выходит за конец файла`);
-      const body = buf.subarray(off, off + e.size);
-      bodies.push({ ...e, body });
-      off += e.size;
-    }
-    return { mapVersion, unknown, entries: bodies };
-  } catch (e) {
-    if (e instanceof SorError) throw e;
-    throw new SorError(`не удалось разобрать Map: ${e.message}`);
+  if (buf.length < 4 || buf.toString("latin1", 0, 4) !== "Map\0") {
+    throw new SorError("запись поддерживается только для Bellcore 2.0 (блок Map)");
   }
-}
-
-function buildMap(mapVersion, unknown, blocks) {
-  const entries = [];
-  for (const b of blocks) {
-    const size = b.body.length + (b.name === "Cksum" ? 2 : 0);
-    entries.push(Buffer.concat([
-      cstr(b.name),
-      u16(b.version),
-      Buffer.from([size & 0xff, (size >>> 8) & 0xff, (size >>> 16) & 0xff, (size >>> 24) & 0xff]),
-    ]));
+  const table = readBlockTable(buf);
+  if (table.format !== 2) {
+    throw new SorError("запись поддерживается только для Bellcore 2.0 (блок Map)");
   }
-  const entriesBuf = Buffer.concat(entries);
-  const size = 12 + entriesBuf.length;
-  if (size > 0xffff) throw new SorError(`Map: таблица блоков слишком большая (${size} байт)`);
-  const sizeBuf = Buffer.alloc(2);
-  sizeBuf.writeUInt16LE(size);
-  return Buffer.concat([
-    Buffer.from("Map\0", "latin1"),
-    u16(mapVersion),
-    sizeBuf,
-    u16(unknown),
-    u16(blocks.length + 1),
-    entriesBuf,
-  ]);
+  return table;
 }
 
 // Cksum must be unique and last: the CRC covers every byte before it.
@@ -122,6 +55,7 @@ function cksumIndex(blocks) {
 }
 
 function patchFxd(data, { timestamp, ior }) {
+  if (timestamp === undefined && ior === undefined) return null;
   const d = Buffer.from(data);
   if (timestamp !== undefined) d.writeUInt32LE(timestamp >>> 0, 0);
   if (ior !== undefined) {
@@ -132,52 +66,88 @@ function patchFxd(data, { timestamp, ior }) {
   return d;
 }
 
-function buildGen(g, original) {
-  const parts = [
-    Buffer.from((g.language ?? original.language).padEnd(2, " ").slice(0, 2), "latin1"),
-    cstr(g.cableId ?? original.cableId),
-    cstr(g.fiberId ?? original.fiberId),
-    u16(g.fiberTypeRaw ?? original.fiberTypeRaw),
-    u16(g.wavelengthRaw ?? original.wavelengthRaw),
-    cstr(g.locationA ?? original.locationA),
-    cstr(g.locationB ?? original.locationB),
-    cstr(g.cableCodeFiberType ?? original.cableCodeFiberType),
-    Buffer.from((g.buildCondition ?? original.buildCondition).padEnd(2, " ").slice(0, 2), "latin1"),
-    i32(g.userOffset ?? original.userOffset),
-    i32(g.userOffsetDistance ?? original.userOffsetDistance),
-    cstr(g.operator ?? original.operator),
-    cstr(g.comment ?? original.comment),
-  ];
-  return Buffer.concat(parts);
-}
+const GEN_STRING_FIELDS = ["cableId", "fiberId", "locationA", "locationB", "cableCodeFiberType", "operator", "comment"];
 
-// Read the GenParams values back out of a block body so we can patch fields.
-function readGen(data) {
-  let p = 0;
-  const r = {
-    language: data.toString("latin1", 0, 2),
-  };
-  p = 2;
-  const cstrRead = () => {
+// Locate GenParams fields without rebuilding the block. Unedited fields keep
+// their original bytes, including their original encoding.
+function readGenFields(data) {
+  if (data.length < 2) throw new SorError("GenParams: блок короче заголовка");
+  const fields = [];
+  let p = 2;
+  const readCstr = (name) => {
     const start = p;
     while (p < data.length && data[p] !== 0) p++;
-    const s = cp1251Decode(data.subarray(start, p));
+    if (p >= data.length) throw new SorError(`GenParams: поле ${name} не завершено нулём`);
+    fields.push({ name, start, end: p, text: decodeField(data.subarray(start, p)) });
     p++;
-    return s;
   };
-  r.cableId = cstrRead();
-  r.fiberId = cstrRead();
-  r.fiberTypeRaw = data.readUInt16LE(p); p += 2;
-  r.wavelengthRaw = data.readUInt16LE(p); p += 2;
-  r.locationA = cstrRead();
-  r.locationB = cstrRead();
-  r.cableCodeFiberType = cstrRead();
-  r.buildCondition = data.toString("latin1", p, p + 2); p += 2;
-  r.userOffset = data.readInt32LE(p); p += 4;
-  r.userOffsetDistance = data.readInt32LE(p); p += 4;
-  r.operator = cstrRead();
-  r.comment = cstrRead();
-  return r;
+  const readRaw = (name, size) => {
+    if (p + size > data.length) throw new SorError(`GenParams: поле ${name} обрезано`);
+    const raw = data.subarray(p, p + size);
+    const value =
+      name === "buildCondition"
+        ? raw.toString("latin1")
+        : size === 2
+          ? raw.readUInt16LE(0)
+          : raw.readInt32LE(0);
+    fields.push({ name, start: p, end: p + size, raw, value });
+    p += size;
+  };
+  for (const name of ["cableId", "fiberId"]) readCstr(name);
+  readRaw("fiberTypeRaw", 2);
+  readRaw("wavelengthRaw", 2);
+  for (const name of ["locationA", "locationB", "cableCodeFiberType"]) readCstr(name);
+  readRaw("buildCondition", 2);
+  readRaw("userOffset", 4);
+  readRaw("userOffsetDistance", 4);
+  for (const name of ["operator", "comment"]) readCstr(name);
+  return { fields, language: data.toString("latin1", 0, 2) };
+}
+
+function rawFieldBytes(name, value, size) {
+  const buf = Buffer.alloc(size);
+  if (name === "buildCondition") buf.write(String(value ?? "").padEnd(2, " ").slice(0, 2), 0, "latin1");
+  else if (size === 2) buf.writeUInt16LE(Number(value) & 0xffff, 0);
+  else buf.writeInt32LE(Number(value) | 0, 0);
+  return buf;
+}
+
+// Returns a patched GenParams body, or null when no field actually changes.
+function patchGen(data, edits) {
+  const { fields, language } = readGenFields(data);
+  const langBytes =
+    edits.language === undefined
+      ? Buffer.from(language, "latin1")
+      : Buffer.from(String(edits.language).padEnd(2, " ").slice(0, 2), "latin1");
+  let changed = !langBytes.equals(Buffer.from(language, "latin1"));
+
+  const out = [langBytes];
+  for (const f of fields) {
+    const original = data.subarray(f.start, f.end);
+    const value = edits[f.name];
+    let bytes = original;
+    if (value !== undefined) {
+      if (f.text !== undefined) {
+        if (String(value) !== f.text) {
+          bytes = encodeField(value, original);
+          changed = true;
+        }
+      } else {
+        bytes = rawFieldBytes(f.name, value, f.end - f.start);
+        if (!bytes.equals(original)) changed = true;
+      }
+    }
+    out.push(bytes);
+    if (f.text !== undefined) out.push(Buffer.from([0]));
+  }
+  return changed ? Buffer.concat(out) : null;
+}
+
+function readGen(data) {
+  const { fields, language } = readGenFields(data);
+  const g = { language };
+  for (const f of fields) g[f.name] = f.text !== undefined ? f.text : f.value;
+  return g;
 }
 
 const BODY_NAME = (buf) => {
@@ -193,40 +163,32 @@ const BODY_NAME = (buf) => {
  */
 function updateSorUnsafe(buf, edits = {}) {
   const parsed = readBlocks(buf);
-  const blocks = parsed.entries.map((b) => {
+  const blocks = parsed.blocks.map((b) => {
     const { name, dataStart } = BODY_NAME(b.body);
     const data = b.body.subarray(dataStart);
     if (name === "GenParams") {
-      const gen = readGen(data);
-      return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), buildGen(edits, gen)]) };
+      const patched = patchGen(data, edits);
+      if (!patched) return b;
+      return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), patched]) };
     }
     if (name === "FxdParams") {
       const patched = patchFxd(data, edits);
+      if (!patched) return b;
       return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), patched]) };
     }
     return b;
   });
 
   // Cksum body is "Cksum\0" + u16 crc; strip the old CRC and append a fresh one.
-  let hasCksum = false;
   cksumIndex(blocks);
   for (let i = 0; i < blocks.length; i++) {
     if (blocks[i].name === "Cksum") {
       const { dataStart } = BODY_NAME(blocks[i].body);
       blocks[i] = { ...blocks[i], body: blocks[i].body.subarray(0, dataStart) };
-      hasCksum = true;
     }
   }
 
-  const map = buildMap(parsed.mapVersion, parsed.unknown, blocks);
-  let file = Buffer.concat([map, ...blocks.map((b) => b.body)]);
-  if (hasCksum) {
-    const crc = crc16ccitt(file);
-    const crcBuf = Buffer.alloc(2);
-    crcBuf.writeUInt16LE(crc);
-    file = Buffer.concat([file, crcBuf]);
-  }
-  return file;
+  return assembleV2(parsed.version, blocks);
 }
 
 export function updateSor(buf, edits = {}) {
@@ -242,7 +204,7 @@ export function updateSor(buf, edits = {}) {
 
 export function readTraceData(buf) {
   const parsed = readBlocks(buf);
-  const block = parsed.entries.find((b) => b.name === "DataPts");
+  const block = parsed.blocks.find((b) => b.name === "DataPts");
   if (!block) return null;
   const { dataStart } = BODY_NAME(block.body);
   const data = block.body.subarray(dataStart);
@@ -278,7 +240,7 @@ function buildTraceData({ n, numTraces, n2, scaleRaw, raw }) {
 
 export function readTraceEvents(buf) {
   const parsed = readBlocks(buf);
-  const block = parsed.entries.find((b) => b.name === "KeyEvents");
+  const block = parsed.blocks.find((b) => b.name === "KeyEvents");
   if (!block) return null;
   const { dataStart } = BODY_NAME(block.body);
   const data = block.body.subarray(dataStart);
@@ -289,7 +251,7 @@ export function readTraceEvents(buf) {
   const readCstr = () => {
     const start = p;
     while (p < data.length && data[p] !== 0) p++;
-    const s = cp1251Decode(data.subarray(start, p));
+    const s = decodeField(data.subarray(start, p));
     p++;
     return s;
   };
@@ -368,7 +330,7 @@ function buildTraceEvents({ events, summary }, format) {
 function rewriteSorUnsafe(buf, patch = {}) {
   const parsed = readBlocks(buf);
   const format = 2;
-  const blocks = parsed.entries.map((b) => {
+  const blocks = parsed.blocks.map((b) => {
     const { name, dataStart } = BODY_NAME(b.body);
     if (name === "DataPts" && patch.data) {
       return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), buildTraceData(patch.data)]) };
@@ -404,25 +366,15 @@ function rewriteSorUnsafe(buf, patch = {}) {
     return b;
   });
 
-  let hasCksum = false;
   cksumIndex(blocks);
   for (let i = 0; i < blocks.length; i++) {
     if (blocks[i].name === "Cksum") {
       const { dataStart } = BODY_NAME(blocks[i].body);
       blocks[i] = { ...blocks[i], body: blocks[i].body.subarray(0, dataStart) };
-      hasCksum = true;
     }
   }
 
-  const map = buildMap(parsed.mapVersion, parsed.unknown, blocks);
-  let file = Buffer.concat([map, ...blocks.map((b) => b.body)]);
-  if (hasCksum) {
-    const crc = crc16ccitt(file);
-    const crcBuf = Buffer.alloc(2);
-    crcBuf.writeUInt16LE(crc);
-    file = Buffer.concat([file, crcBuf]);
-  }
-  return file;
+  return assembleV2(parsed.version, blocks);
 }
 
 export function rewriteSor(buf, patch = {}) {
@@ -436,11 +388,11 @@ export function rewriteSor(buf, patch = {}) {
 
 export function readMetadata(buf) {
   const parsed = readBlocks(buf);
-  const gen = parsed.entries.find((b) => b.name === "GenParams");
+  const gen = parsed.blocks.find((b) => b.name === "GenParams");
   if (!gen) return null;
   const { dataStart } = BODY_NAME(gen.body);
   const g = readGen(gen.body.subarray(dataStart));
-  const fxd = parsed.entries.find((b) => b.name === "FxdParams");
+  const fxd = parsed.blocks.find((b) => b.name === "FxdParams");
   let timestamp = null;
   if (fxd) {
     const start = BODY_NAME(fxd.body).dataStart;

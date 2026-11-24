@@ -2,29 +2,14 @@
 // Supports v1.x (no block names) and v2.x (named blocks + Map).
 // Units follow what the instrument actually wrote; see notes/05-sor-format.md.
 
-import { cp1251Decode } from "./cp1251.mjs";
+import { decodeField } from "./text.mjs";
+import { SorError } from "./errors.mjs";
+import { crc16ccitt, readBlockTable } from "./blocks.mjs";
+
+export { SorError };
 
 const SOL_KM_PER_US = 0.299792458; // speed of light, km per microsecond
 const MAX_POINTS = 5_000_000; // sanity limit for DataPts (10 MB of samples)
-const MAX_BLOCKS = 1024;
-
-export class SorError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "SorError";
-  }
-}
-
-function crc16ccitt(buf) {
-  let crc = 0xffff;
-  for (const b of buf) {
-    crc ^= b << 8;
-    for (let i = 0; i < 8; i++) {
-      crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
-    }
-  }
-  return crc;
-}
 
 class Reader {
   constructor(buf, offset = 0) {
@@ -49,83 +34,15 @@ class Reader {
   cstr() {
     const start = this.pos;
     while (this.pos < this.limit && this.buf[this.pos] !== 0) this.pos++;
-    const s = cp1251Decode(this.buf.subarray(start, this.pos));
+    const s = decodeField(this.buf.subarray(start, this.pos));
     if (this.pos < this.limit) this.pos++;
     return s;
   }
   remaining() { return this.limit - this.pos; }
 }
 
-// v2 Map: "Map\0" + u16 version + u16 totalSize + u32 mapBytes + u16 totalBlocks - 1
-// then per block: name\0 + u16 version + u32 size. Body follows after the map block.
-function readMap(buf) {
-  try {
-    const r = new Reader(buf, 0);
-    const name = r.cstr();
-    const version = r.u16();
-    const totalSize = r.u32();
-    if (name !== "Map") return { format: 1 };
-    if (totalSize < 12 || totalSize > buf.length) {
-      throw new SorError(`Map: некорректный размер ${totalSize}`);
-    }
-    const count = r.u16() - 1;
-    if (count < 0 || count > MAX_BLOCKS) {
-      throw new SorError(`Map: некорректное число блоков ${count + 1}`);
-    }
-    const entries = [];
-    for (let i = 0; i < count; i++) {
-      const bname = r.cstr();
-      const bver = r.u16();
-      const bsize = r.u32();
-      if (!bname) throw new SorError("Map: пустое имя блока");
-      entries.push({ name: bname, version: bver, size: bsize });
-    }
-    const blocks = {};
-    let start = totalSize;
-    for (const e of entries) {
-      if (e.size < e.name.length + 1) {
-        throw new SorError(`Map: блок ${e.name} короче своего имени`);
-      }
-      if (start + e.size > buf.length) {
-        throw new SorError(`Map: блок ${e.name} выходит за конец файла`);
-      }
-      blocks[e.name] = { ...e, start, dataStart: start + e.name.length + 1 };
-      start += e.size;
-    }
-    return { format: 2, totalSize, entries, blocks };
-  } catch (e) {
-    if (e instanceof SorError) throw e;
-    throw new SorError(`Map: ${e.message}`);
-  }
-}
-
-// v1: sequential blocks, each "Name\0" + u16 size? In practice v1 blocks are
-// name-terminated by NUL and size is a u16 right after. Structure is detected
-// by trying names in order.
-function readV1Blocks(buf) {
-  const names = ["GenParams", "SupParams", "FxdParams", "KeyEvents", "DataPts", "Cksum"];
-  const blocks = {};
-  let start = 0;
-  const r = new Reader(buf, 0);
-  try {
-    for (const expected of names) {
-      r.seek(start);
-      const name = r.cstr();
-      if (name !== expected) break;
-      const version = r.u16();
-      const size = r.u16();
-      if (size < name.length + 1 || start + size > buf.length) {
-        throw new SorError(`v1: блок ${name} выходит за конец файла`);
-      }
-      blocks[name] = { name, version, size, start, dataStart: r.tell() };
-      start += size;
-    }
-  } catch (e) {
-    if (e instanceof SorError) throw e;
-    throw new SorError(`v1: ${e.message}`);
-  }
-  return { format: 1, blocks };
-}
+// Block layout is handled by blocks.mjs so the parser and writer share one
+// interpretation of the Map table and of v1 block order.
 
 function parseGenParams(r, block) {
   r.seek(block.dataStart).setLimit(block.start + block.size);
@@ -299,9 +216,10 @@ function parseDataPts(r, block, fxd) {
 export function parseSor(buffer) {
   try {
     const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-    const map = readMap(buf);
-    const blocks = map.format === 2 ? map.blocks : readV1Blocks(buf).blocks;
+    const map = readBlockTable(buf);
     const format = map.format;
+    const blocks = {};
+    for (const b of map.blocks) blocks[b.name] = b;
     if (!blocks.FxdParams) throw new SorError("не SOR: блок FxdParams не найден");
 
     const r = new Reader(buf, 0);
