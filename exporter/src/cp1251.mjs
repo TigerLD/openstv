@@ -1,14 +1,17 @@
 // Minimal Windows-1251 codec (SOR text fields from OTDR tools).
+// Windows-1251: 0x98 is not assigned; U+0000 marks that gap.
 const HIGH =
   "ЂЃ‚ѓ„…†‡€‰Љ‹ЊЌЋЏ" +
-  "ђ‘’“”•–—™љ›њќћџ\u0000" +
+  "ђ‘’“”•–—\u0000™љ›њќћџ" +
   "\u00a0ЎўЈ¤Ґ¦§Ё©Є«¬\u00ad®Ї" +
   "°±Ііґµ¶·ё№є»јЅѕї" +
   "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" +
   "абвгдежзийклмнопрстуфхцчшщъыьэюя";
 
 const DECODE = new Map();
-for (let i = 0; i < HIGH.length; i++) DECODE.set(0x80 + i, HIGH[i]);
+for (let i = 0; i < HIGH.length; i++) {
+  if (HIGH[i] !== "\u0000") DECODE.set(0x80 + i, HIGH[i]);
+}
 const ENCODE = new Map();
 for (const [byte, ch] of DECODE) if (ch !== "\u0000") ENCODE.set(ch, byte);
 
