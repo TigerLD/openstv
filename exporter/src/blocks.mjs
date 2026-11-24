@@ -144,3 +144,36 @@ export function assembleV2(version, blocks) {
   }
   return file;
 }
+
+// Post-write self-check: the rebuilt file must parse, keep every unedited block
+// byte-for-byte, and have a valid CRC. Anything else aborts the write.
+export function verifyRebuild(original, out, allowed = new Set()) {
+  const before = readBlockTable(original);
+  const after = readBlockTable(out);
+  if (after.format !== before.format) {
+    throw new SorError("самопроверка: формат файла изменился");
+  }
+  if (after.blocks.length !== before.blocks.length) {
+    throw new SorError("самопроверка: изменилось число блоков");
+  }
+  const written = new Map(after.blocks.map((b) => [b.name, b.body]));
+  for (const b of before.blocks) {
+    if (allowed.has(b.name)) continue;
+    const next = written.get(b.name);
+    if (!next || Buffer.compare(b.body, next) !== 0) {
+      throw new SorError(`самопроверка: блок ${b.name} изменился неожиданно`);
+    }
+  }
+  const cksum = after.blocks.find((b) => b.name === "Cksum");
+  if (cksum) {
+    const pos = cksum.dataStart;
+    if (pos + 2 > out.length) throw new SorError("самопроверка: блок Cksum обрезан");
+    const stored = out.readUInt16LE(pos);
+    const calculated = crc16ccitt(out.subarray(0, pos));
+    if (stored !== calculated) {
+      throw new SorError("самопроверка: CRC не совпадает с содержимым");
+    }
+  }
+  return true;
+}
+

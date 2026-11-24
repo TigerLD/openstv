@@ -2,7 +2,7 @@
 // Only v2 files are rewritten; block names and order are preserved.
 import { decodeField, encodeField } from "./text.mjs";
 import { SorError } from "./errors.mjs";
-import { assembleV2, readBlockTable } from "./blocks.mjs";
+import { assembleV2, readBlockTable, verifyRebuild } from "./blocks.mjs";
 
 const MAX_POINTS = 5_000_000;
 
@@ -188,7 +188,9 @@ function updateSorUnsafe(buf, edits = {}) {
     }
   }
 
-  return assembleV2(parsed.version, blocks);
+  const result = assembleV2(parsed.version, blocks);
+  verifyRebuild(buf, result, new Set(["GenParams", "FxdParams", "Cksum"]));
+  return result;
 }
 
 export function updateSor(buf, edits = {}) {
@@ -374,7 +376,9 @@ function rewriteSorUnsafe(buf, patch = {}) {
     }
   }
 
-  return assembleV2(parsed.version, blocks);
+  const result = assembleV2(parsed.version, blocks);
+  verifyRebuild(buf, result, new Set(["DataPts", "KeyEvents", "FxdParams", "Cksum"]));
+  return result;
 }
 
 export function rewriteSor(buf, patch = {}) {
