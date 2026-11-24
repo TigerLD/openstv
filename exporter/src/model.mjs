@@ -49,12 +49,10 @@ export function toModel(sor, name = "") {
     })),
     summary: {
       ...sor.events.summary,
-      totalLossDb: Number(
-        sor.events.events
-          .filter((e) => e.distanceM > 1)
-          .reduce((a, e) => a + e.spliceLossDb, 0)
-          .toFixed(3)
-      ),
+      totalLossDb: s.totalLossDb,
+      totalLossSource: s.totalLossSource,
+      instrumentTotalLossDb: s.instrumentTotalLossDb,
+      computedTotalLossDb: s.computedTotalLossDb,
     },
     checksumOk: sor.checksum?.match ?? null,
     trace: sor.data ? Array.from(sor.data.points) : [],

@@ -250,6 +250,13 @@ export function parseSor(buffer) {
 
 export function summarize(sor, name = "") {
   const ev = sor.events.events;
+  const instrumentTotal =
+    sor.events?.summary && Number.isFinite(sor.events.summary.totalLossDb)
+      ? sor.events.summary.totalLossDb
+      : null;
+  const computedTotal = ev.length
+    ? Number(ev.filter((e) => e.distanceM > 1).reduce((a, e) => a + e.spliceLossDb, 0).toFixed(3))
+    : 0;
   return {
     file: name,
     format: `v${sor.format}`,
@@ -265,7 +272,10 @@ export function summarize(sor, name = "") {
     ior: sor.fxd.indexOfRefraction,
     unit: sor.fxd.unitCode,
     events: ev.length,
-    totalLossDb: ev.length ? Number((ev[ev.length - 1].spliceLossDb + ev[ev.length - 1].slopeDbPerKm).toFixed(3)) : null,
+    totalLossDb: instrumentTotal ?? computedTotal,
+    totalLossSource: instrumentTotal == null ? "computed" : "instrument",
+    instrumentTotalLossDb: instrumentTotal,
+    computedTotalLossDb: computedTotal,
     checksum: sor.checksum?.match ?? null,
     eventList: ev.map((e) => ({
       n: e.number,
