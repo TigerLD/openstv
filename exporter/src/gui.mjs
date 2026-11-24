@@ -1,7 +1,6 @@
 // Local graphical shell: a tiny HTTP server + browser UI (no external deps).
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
@@ -20,6 +19,7 @@ import { parseSor } from "./sor.mjs";
 import { toModel } from "./model.mjs";
 import { readTraceData, readTraceEvents, rewriteSor, updateSor } from "./writer.mjs";
 import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, updateEvent } from "./events.mjs";
+import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
 
 const VERSION = "1.3.3";
 const SOL_KM_PER_US = 0.299792458;
@@ -1805,24 +1805,6 @@ function downsample(points, resolutionM, maxBuckets = 1600) {
   return { x, y };
 }
 
-function runPowerShell(bodyLines) {
-  const script = [
-    "[Console]::OutputEncoding=[Text.Encoding]::UTF8",
-    "$ErrorActionPreference='Stop'",
-    "Add-Type -AssemblyName System.Windows.Forms | Out-Null",
-    ...bodyLines,
-  ].join("\n");
-  const r = spawnSync(
-    "powershell.exe",
-    ["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", script],
-    { encoding: "utf8", windowsHide: true, timeout: 300000 }
-  );
-  if (r.error) return "";
-  return (r.stdout || "").trim();
-}
-
-const psQuote = (s) => String(s ?? "").replace(/'/g, "''");
-
 // Keep repeated edits from piling up suffixes: a_edit -> a_crop, not a_edit_crop.
 function sourceStem(file) {
   return basename(file, extname(file)).replace(/_(edit|edit2|crop|smooth|events)$/i, "");
@@ -2260,11 +2242,7 @@ async function handle(req, res, opts = {}) {
       target = dirname(file);
     }
     try {
-      spawn("explorer.exe", target === file ? [`/select,${file}`] : [target], {
-        windowsHide: false,
-        detached: true,
-        stdio: "ignore",
-      }).unref();
+      revealPath(file, target === file);
     } catch (e) {
       return sendJson(res, 400, { error: `не удалось открыть проводник: ${e.message}` });
     }
@@ -2745,14 +2723,6 @@ async function handle(req, res, opts = {}) {
   }
 
   return sendJson(res, 404, { error: "not found" });
-}
-
-function openUrl(url) {
-  try {
-    spawn("cmd.exe", ["/c", "start", "", url], { windowsHide: true, detached: true, stdio: "ignore" }).unref();
-  } catch {
-    // Browser will not open automatically; the URL is printed anyway.
-  }
 }
 
 export { openUrl as openBrowserUrl };
