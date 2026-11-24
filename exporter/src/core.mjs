@@ -1,7 +1,7 @@
 // Shared core: scanning, parsing, reports, batch transform.
 // Used by both the CLI and the local web GUI.
 import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { parseSor } from "./sor.mjs";
 import { toModel } from "./model.mjs";
 import { writeWorkbook } from "./excel.mjs";
@@ -112,6 +112,25 @@ export function applyTemplate(tpl, vars) {
   return String(tpl).replace(/\{(cable|fiber|index|index3|name|ext|date)\}/g, (_, k) => String(vars[k] ?? ""));
 }
 
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+// Output names come from a user template, so they must not be able to escape
+// the target folder or create names Windows cannot open.
+export function sanitizeFileName(name) {
+  let out = String(name ?? "");
+  out = out.replace(/[\u0000-\u001f]/g, "");
+  out = out.replace(/[\\/]+/g, "_");
+  out = out.replace(/[<>:"|?*]/g, "_");
+  out = out.replace(/^[. ]+/, "").replace(/[. ]+$/, "");
+  if (WINDOWS_RESERVED.test(out)) out = `_${out}`;
+  if (out.length > 200) {
+    const dot = out.lastIndexOf(".");
+    const ext = dot > 0 && out.length - dot <= 16 ? out.slice(dot) : "";
+    out = out.slice(0, 200 - ext.length) + ext;
+  }
+  return out || "trace";
+}
+
 /**
  * Batch-edit metadata of SOR v2 files into a separate directory.
  * @returns {{written:number, planned:Array, errors:Array, target:string}}
@@ -190,8 +209,11 @@ export function transformFiles(files, opts) {
         ext: ext.replace(/^\./, ""),
         date: new Date((edits.timestamp ?? meta.timestamp ?? 0) * 1000).toISOString().slice(0, 10),
       };
-      const outName = template ? applyTemplate(template, vars) : `${srcName}${ext}`;
+      const outName = sanitizeFileName(template ? applyTemplate(template, vars) : `${srcName}${ext}`);
       const outPath = resolve(join(target, outName));
+      if (outPath !== target && !outPath.startsWith(target + sep)) {
+        throw new Error(`имя выходит за пределы папки назначения: ${outName}`);
+      }
 
       if (outPath.toLowerCase() === resolve(file).toLowerCase()) {
         throw new Error("результат совпадает с исходным файлом (перезапись запрещена)");
@@ -200,7 +222,12 @@ export function transformFiles(files, opts) {
       used.add(outPath.toLowerCase());
 
       if (!dryRun) {
-        writeFileSync(outPath, updateSor(buf, edits));
+        try {
+          writeFileSync(outPath, updateSor(buf, edits), { flag: "wx" });
+        } catch (e) {
+          if (e.code === "EEXIST") throw new Error(`файл уже существует: ${outName}`);
+          throw e;
+        }
         written++;
       }
       planned.push({ file, out: outName, path: outPath });
