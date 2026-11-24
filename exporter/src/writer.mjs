@@ -340,25 +340,41 @@ function rewriteSorUnsafe(buf, patch = {}) {
     if (name === "KeyEvents" && patch.events) {
       return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), buildTraceEvents(patch.events, format)]) };
     }
-    if (name === "FxdParams" && patch.numDataPoints !== undefined) {
+    if (
+      name === "FxdParams" &&
+      (patch.numDataPoints !== undefined || patch.pulseNs !== undefined || patch.averagingTimeS !== undefined)
+    ) {
+      if (patch.numDataPoints !== undefined && patch.data && patch.data.n !== patch.numDataPoints) {
+        throw new SorError("FxdParams: число точек не совпадает с DataPts");
+      }
       const data = Buffer.from(b.body.subarray(dataStart));
       let off = 4 + 2 + 2 + 4; // timestamp + units + wavelength + acquisition offset
       if (format === 2) off += 4; // acquisition offset distance
       const pwCount = data.readUInt16LE(off);
-      off += 2 + pwCount * 2 + 4; // pulse widths + sample spacing
-      data.writeUInt32LE(patch.numDataPoints >>> 0, off);
-      return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), data]) };
-    }
-    if (name === "FxdParams" && (patch.pulseNs !== undefined || patch.averagingTimeS !== undefined)) {
-      const data = Buffer.from(b.body.subarray(dataStart));
-      let off = 4 + 2 + 2 + 4;
-      if (format === 2) off += 4;
-      const pwCount = data.readUInt16LE(off);
+      const pwOff = off + 2;
+      const nOff = pwOff + pwCount * 2 + 4;
+      if (nOff + 4 > data.length) throw new SorError("FxdParams: блок короче ожидаемой структуры");
+
+      if (patch.numDataPoints !== undefined) {
+        const oldN = data.readUInt32LE(nOff);
+        const newN = patch.numDataPoints >>> 0;
+        data.writeUInt32LE(newN, nOff);
+        // Keep the range fields consistent with the new point count.
+        const rangeOff = nOff + 16;
+        if (oldN > 0 && newN !== oldN && rangeOff + 4 <= data.length) {
+          const rangeRaw = data.readUInt32LE(rangeOff);
+          data.writeUInt32LE(Math.round((rangeRaw * newN) / oldN) >>> 0, rangeOff);
+          if (format === 2 && rangeOff + 8 <= data.length) {
+            const acq = data.readInt32LE(rangeOff + 4);
+            data.writeInt32LE(Math.round((acq * newN) / oldN) | 0, rangeOff + 4);
+          }
+        }
+      }
       if (patch.pulseNs !== undefined && pwCount > 0) {
-        data.writeUInt16LE(Math.round(patch.pulseNs) & 0xffff, off + 2);
+        data.writeUInt16LE(Math.round(patch.pulseNs) & 0xffff, pwOff);
       }
       if (patch.averagingTimeS !== undefined) {
-        const avgOff = off + 2 + pwCount * 2 + 4 + 4 + 4 + 2 + 4;
+        const avgOff = nOff + 14;
         if (avgOff + 2 <= data.length) {
           data.writeUInt16LE(Math.round(patch.averagingTimeS * 10) & 0xffff, avgOff);
         }
