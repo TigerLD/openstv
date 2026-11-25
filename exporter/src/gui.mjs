@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import {
   collect,
   exportCsv,
@@ -19,6 +19,7 @@ import { parseSor } from "./sor.mjs";
 import { toModel } from "./model.mjs";
 import { readTraceData, readTraceEvents, rewriteSor, updateSor } from "./writer.mjs";
 import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, updateEvent } from "./events.mjs";
+import { allowPath, isAllowed } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
 
 const VERSION = "1.3.3";
@@ -1719,24 +1720,6 @@ function sendJson(res, code, obj) {
 
 // Only paths chosen by the user (file dialogs, typed folder, opened traces) are
 // readable/writable through the local API.
-function normPath(p) {
-  const abs = resolve(String(p));
-  return process.platform === "win32" ? abs.toLowerCase() : abs;
-}
-function allowPath(allowed, p) {
-  if (allowed && p) allowed.add(normPath(p));
-}
-function isInside(root, abs) {
-  return abs === root || abs.startsWith(root + sep);
-}
-function isAllowed(allowed, p) {
-  if (!allowed || allowed.size === 0) return false;
-  const abs = normPath(p);
-  for (const root of allowed) {
-    if (isInside(root, abs)) return true;
-  }
-  return false;
-}
 function denyPath(res) {
   sendJson(res, 403, { error: "путь вне выбранных папок" });
   return false;
