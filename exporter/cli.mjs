@@ -8,8 +8,7 @@
 //   OpenSTV csv     --out events.csv  <files-or-dirs...>
 //   OpenSTV transform --out-dir out <files-or-dirs...> [options]
 import { readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { isSea } from "node:sea";
 import {
   collect,
@@ -20,6 +19,7 @@ import {
   transformFiles,
 } from "./src/core.mjs";
 import { openBrowserUrl, startGui } from "./src/gui.mjs";
+import { instanceFiles } from "./src/instance.mjs";
 
 const VERSION = "1.3.3";
 
@@ -150,8 +150,7 @@ async function cmdTransform(files, flags) {
   if (result.errors.length) process.exitCode = 1;
 }
 
-const PORT_FILE = join(tmpdir(), "openstv.port");
-const TOKEN_FILE = join(tmpdir(), "openstv.token");
+const { port: PORT_FILE, token: TOKEN_FILE } = instanceFiles();
 
 async function findRunningInstance() {
   try {

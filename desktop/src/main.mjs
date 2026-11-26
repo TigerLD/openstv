@@ -4,13 +4,19 @@
 // in a browser. Here it runs inside an Electron BrowserWindow, so OpenSTV looks
 // and behaves like a normal Windows application: own window, own taskbar icon,
 // no address bar, no tabs.
-import { appendFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, Menu, dialog, screen, shell } from "electron";
 import { startGui } from "../../exporter/src/gui.mjs";
+import { instanceFiles } from "../../exporter/src/instance.mjs";
 
-const LOG_FILE = join(tmpdir(), "openstv-desktop.log");
+const FILES = instanceFiles();
+const LOG_FILE = join(FILES.dir, "openstv-desktop.log");
+try {
+  mkdirSync(FILES.dir, { recursive: true });
+} catch {
+  // the first log() call will report the failure path
+}
 
 function log(message) {
   try {
@@ -84,10 +90,12 @@ async function boot() {
   localServer = started.server;
 
   const port = new URL(started.url).port;
-  // Diagnostics: lets tools (and the CLI) find the running instance.
+  // Diagnostics: lets tools (and the CLI) find the running instance. The token
+  // is a credential, so it lives in the profile and is removed on exit.
   try {
-    writeFileSync(join(tmpdir(), "openstv.port"), port, "utf8");
-    writeFileSync(join(tmpdir(), "openstv.token"), started.token, "utf8");
+    mkdirSync(FILES.dir, { recursive: true });
+    writeFileSync(FILES.port, port, { encoding: "utf8", mode: 0o600 });
+    writeFileSync(FILES.token, started.token, { encoding: "utf8", mode: 0o600 });
   } catch {
     // not critical
   }
@@ -148,6 +156,13 @@ if (!app.requestSingleInstanceLock()) {
         // already closed
       }
       localServer = null;
+    }
+    for (const file of [FILES.port, FILES.token]) {
+      try {
+        unlinkSync(file);
+      } catch {
+        // already removed
+      }
     }
   });
 
