@@ -1,7 +1,8 @@
-// Quick self-check of the built-in SOR parser.
+// Manual check: parse files and print a compact summary.
+//   node tests/manual/check.mjs tests/fixtures/small.sor
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { parseSor, summarize } from "./src/sor.mjs";
+import { parseSor, summarize } from "../../exporter/src/sor.mjs";
 
 for (const file of process.argv.slice(2)) {
   const sor = parseSor(readFileSync(file));

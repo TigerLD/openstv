@@ -240,6 +240,8 @@ openstv/
     src/chartpng.mjs — PNG-график для вставки в Excel
     src/excel.mjs  — xlsx (сводка + лист на трассу с графиком)
     src/csv.mjs    — CSV для Excel (;, UTF-8 BOM)
+  tests/           — автотесты (node --test tests/*.test.mjs)
+    manual/        — ручные проверки парсера и записи
   desktop/         — оконное приложение (Electron)
     src/main.mjs   — окно + запуск локального сервера
     build.mjs      — бандл main-процесса, win-unpacked и dist/OpenSTV.exe
