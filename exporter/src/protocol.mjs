@@ -12,7 +12,7 @@ const KINDS = {
   "rd-6": {
     title: "ПРОТОКОЛ рефлектометрических измерений",
     subtitle: "ВОЛС-РД-6",
-    columns: ["№", "Волокно", "Длина, км", "Событий", "Потери, дБ", "Отражение, дБ", "Заключение"],
+    columns: ["№", "Волокно", "Длина, км", "Событий", "Потери, дБ", "Норма, дБ", "Отражение, дБ", "Заключение"],
   },
   "pte-8": {
     title: "ПРОТОКОЛ приёмки смонтированного участка ВОЛС",
@@ -33,10 +33,15 @@ const fmtDate = (d) => {
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
 };
 
-function totalLoss(model) {
-  return model.events
+// Prefer the instrument's own total loss; fall back to the sum of event losses.
+function lossOf(model) {
+  if (model.summary?.totalLossSource === "instrument" && Number.isFinite(model.summary.totalLossDb)) {
+    return { value: model.summary.totalLossDb, source: "instrument" };
+  }
+  const value = model.events
     .filter((e) => e.distanceM > 1)
     .reduce((a, e) => a + e.spliceLossDb, 0);
+  return { value, source: "computed" };
 }
 
 function minReflection(model) {
@@ -105,7 +110,7 @@ export function buildProtocol(models, opts = {}) {
   const rows = [];
   models.forEach((m, i) => {
     const km = m.rangeM / 1000;
-    const loss = totalLoss(m);
+    const loss = lossOf(m).value;
     const norm = normPerKm == null ? null : normPerKm * km;
     const verdict = norm == null ? "норма не задана" : loss <= norm + 1e-6 ? "годен" : "не годен";
     if (kind === "rd-6") {
@@ -113,6 +118,7 @@ export function buildProtocol(models, opts = {}) {
       rows.push(`<tr>
 <td>${i + 1}</td><td>${esc(m.gen.fiberId)}</td><td>${km.toFixed(3)}</td>
 <td>${m.events.length}</td><td>${loss.toFixed(2)}</td>
+<td>${norm == null ? "—" : norm.toFixed(2)}</td>
 <td>${refl == null ? "—" : refl.toFixed(1)}</td>
 <td>${verdict}</td></tr>`);
     } else {
@@ -141,6 +147,13 @@ ${traceSvg(m)}
 </section>`;
       }).join("")
     : "";
+
+  const sources = new Set(models.map((m) => lossOf(m).source));
+  const lossNote = !models.length || !sources.has("instrument")
+    ? "Затухание рассчитано как сумма потерь на событиях (без первого события — разъёма)."
+    : sources.has("computed")
+      ? "Затухание взято из блока KeyEvents, где прибор его записал; для остальных трасс — сумма потерь на событиях (без первого — разъёма)."
+      : "Затухание взято из блока KeyEvents — приборное значение.";
 
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
@@ -175,7 +188,7 @@ ${header({ org: opts.org, object: opts.object, cable: opts.cable, date, instrume
 <div class="note">${normPerKm == null
   ? "Норма затухания не задана. Укажите её по действующему нормативному документу перед печатью."
   : `Норма затухания принята ${normPerKm.toFixed(2)} дБ/км; проверьте её по действующему документу.`}
-Затухание волокна рассчитано как сумма потерь на событиях (без первого события — разъёма).</div>
+${lossNote}</div>
 ${details}
 ${signatures()}
 <div class="note">Сформировано OpenSTV. Проверка норм и подписи — на ответственности исполнителя.</div>
