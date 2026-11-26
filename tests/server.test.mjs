@@ -203,3 +203,49 @@ test("event editing writes a new trace and keeps the event list ordered", async 
   }
   assert.equal(parsed.checksum.match, true);
 });
+
+test("trace results never overwrite a previous file or leave the chosen folder", async (t) => {
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  t.after(close);
+  const base = new URL(url).origin;
+  const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+  const dir = mkdtempSync(join(tmpdir(), "openstv-write-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "trace.sor");
+  copyFileSync(join(fixtures, "small.sor"), source);
+  const original = readFileSync(source);
+  const post = (path, body) =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-openstv-token": token },
+      body: JSON.stringify(body),
+    });
+
+  const scan = await post("/api/scan", { dir }).then((r) => r.json());
+  assert.ok(scan.total >= 1);
+
+  const trip = { file: source, aM: 0, bM: 300, outDir: dir };
+  const first = await post("/api/crop", trip);
+  assert.equal(first.status, 200);
+  const firstOut = (await first.json()).out;
+  const firstBytes = readFileSync(firstOut);
+
+  const second = await post("/api/crop", trip);
+  assert.equal(second.status, 400);
+  assert.match((await second.json()).error, /уже существует/);
+  assert.equal(Buffer.compare(readFileSync(firstOut), firstBytes), 0, "the first result is left alone");
+  assert.equal(Buffer.compare(readFileSync(source), original), 0, "the source is left alone");
+
+  const created = await post("/api/create", { outDir: dir, name: "../escape", rangeM: 500, points: 300 });
+  assert.equal(created.status, 200);
+  const createdPath = (await created.json()).out;
+  assert.equal(dirname(createdPath), dir, "a path-like name cannot escape the folder");
+  assert.equal(createdPath, join(dir, "_escape.sor"));
+
+  const repeated = await post("/api/create", { outDir: dir, name: "../escape", rangeM: 500, points: 300 });
+  assert.equal(repeated.status, 400);
+
+  const empty = await post("/api/trace", {});
+  assert.equal(empty.status, 400);
+  assert.match((await empty.json()).error, /не указан файл/);
+});

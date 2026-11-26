@@ -112,6 +112,18 @@ export function applyTemplate(tpl, vars) {
   return String(tpl).replace(/\{(cable|fiber|index|index3|name|ext|date)\}/g, (_, k) => String(vars[k] ?? ""));
 }
 
+// New traces are never allowed to replace an existing file: the operator
+// keeps the original and decides what to do with the previous result.
+export function writeNewFile(target, data) {
+  try {
+    writeFileSync(target, data, { flag: "wx" });
+  } catch (e) {
+    if (e.code === "EEXIST") throw new Error(`файл уже существует: ${basename(target)}`);
+    throw e;
+  }
+  return target;
+}
+
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 // Output names come from a user template, so they must not be able to escape

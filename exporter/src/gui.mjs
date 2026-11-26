@@ -1,7 +1,7 @@
 // Local graphical shell: a tiny HTTP server + browser UI (no external deps).
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import {
   collect,
@@ -9,8 +9,10 @@ import {
   exportXlsx,
   loadEntries,
   parseDateArg,
+  sanitizeFileName,
   traceRow,
   transformFiles,
+  writeNewFile,
 } from "./core.mjs";
 import { writeSpanReport } from "./excel.mjs";
 import { writeProtocol } from "./protocol.mjs";
@@ -426,9 +428,11 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/trace") {
     const body = await readJson(req);
-    if (!body.file || !isAllowed(opts.allowed, body.file)) return denyPath(res);
+    const file = String(body.file ?? "").trim();
+    if (!file) return sendJson(res, 400, { error: "не указан файл" });
+    if (!isAllowed(opts.allowed, file)) return denyPath(res);
     try {
-      return sendJson(res, 200, tracePayload(String(body.file ?? "")));
+      return sendJson(res, 200, tracePayload(file));
     } catch (e) {
       return sendJson(res, e.status || 400, { error: e.message });
     }
@@ -436,11 +440,13 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/bidir") {
     const body = await readJson(req);
-    if (!body.file || !isAllowed(opts.allowed, body.file)) return denyPath(res);
-    if (!body.backFile || !isAllowed(opts.allowed, body.backFile)) return denyPath(res);
+    const file = String(body.file ?? "").trim();
+    const backFile = String(body.backFile ?? "").trim();
+    if (!file || !backFile) return sendJson(res, 400, { error: "не указаны обе трассы" });
+    if (!isAllowed(opts.allowed, file) || !isAllowed(opts.allowed, backFile)) return denyPath(res);
     try {
-      const front = tracePayload(String(body.file ?? ""));
-      const back = tracePayload(String(body.backFile ?? ""));
+      const front = tracePayload(file);
+      const back = tracePayload(backFile);
       const totalM = Math.max(front.rangeM, back.rangeM);
       const tol = Math.max(5, totalM * 0.002);
       const pairs = front.events.map((f) => {
@@ -482,9 +488,9 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/edit") {
     const body = await readJson(req);
-    const raw = String(body.file ?? "").trim();
-    if (!raw) return sendJson(res, 400, { error: "не указан файл" });
-    const file = resolve(raw);
+    const requested = String(body.file ?? "").trim();
+    if (!requested) return sendJson(res, 400, { error: "не указан файл" });
+    const file = resolve(requested);
     if (!isAllowed(opts.allowed, file)) return denyPath(res);
     let buf;
     try {
@@ -542,7 +548,7 @@ async function handle(req, res, opts = {}) {
     let target = join(outDir, `${stem}_edit.sor`);
     if (resolve(target) === file) target = join(outDir, `${stem}_edit2.sor`);
     try {
-      writeFileSync(target, out);
+      writeNewFile(target, out);
     } catch (e) {
       return sendJson(res, 400, { error: `не удалось записать файл: ${e.message}` });
     }
@@ -551,9 +557,9 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/reveal") {
     const body = await readJson(req);
-    const raw = String(body.file ?? "").trim();
-    if (!raw) return sendJson(res, 400, { error: "не указан файл" });
-    const file = resolve(raw);
+    const requested = String(body.file ?? "").trim();
+    if (!requested) return sendJson(res, 400, { error: "не указан файл" });
+    const file = resolve(requested);
     if (!isAllowed(opts.allowed, file)) return denyPath(res);
     let target = file;
     try {
@@ -648,7 +654,11 @@ async function handle(req, res, opts = {}) {
     mkdirSync(outDir, { recursive: true });
     const stem = sourceStem(file);
     const target = join(outDir, `${stem}_crop.sor`);
-    writeFileSync(target, out);
+    try {
+      writeNewFile(target, out);
+    } catch (e) {
+      return sendJson(res, 400, { error: `не удалось записать файл: ${e.message}` });
+    }
     return sendJson(res, 200, {
       out: target,
       points: newData.n,
@@ -660,9 +670,10 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/denoise") {
     const body = await readJson(req);
-    const file = resolve(String(body.file ?? "").trim());
+    const requested = String(body.file ?? "").trim();
+    if (!requested) return sendJson(res, 400, { error: "не указан файл" });
+    const file = resolve(requested);
     if (!isAllowed(opts.allowed, file)) return denyPath(res);
-    if (!file) return sendJson(res, 400, { error: "не указан файл" });
     let buf;
     try {
       buf = readFileSync(file);
@@ -718,7 +729,11 @@ async function handle(req, res, opts = {}) {
     mkdirSync(outDir, { recursive: true });
     const stem = sourceStem(file);
     const target = join(outDir, `${stem}_smooth.sor`);
-    writeFileSync(target, out);
+    try {
+      writeNewFile(target, out);
+    } catch (e) {
+      return sendJson(res, 400, { error: `не удалось записать файл: ${e.message}` });
+    }
     return sendJson(res, 200, {
       out: target,
       fromM: Number(aM.toFixed(3)),
@@ -730,9 +745,10 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/event") {
     const body = await readJson(req);
-    const file = resolve(String(body.file ?? "").trim());
+    const requested = String(body.file ?? "").trim();
+    if (!requested) return sendJson(res, 400, { error: "не указан файл" });
+    const file = resolve(requested);
     if (!isAllowed(opts.allowed, file)) return denyPath(res);
-    if (!file) return sendJson(res, 400, { error: "не указан файл" });
     let buf;
     try {
       buf = readFileSync(file);
@@ -794,7 +810,11 @@ async function handle(req, res, opts = {}) {
     mkdirSync(outDir, { recursive: true });
     const stem = sourceStem(file);
     const target = join(outDir, `${stem}_events.sor`);
-    writeFileSync(target, out);
+    try {
+      writeNewFile(target, out);
+    } catch (e) {
+      return sendJson(res, 400, { error: `не удалось записать файл: ${e.message}` });
+    }
     return sendJson(res, 200, {
       out: target,
       events: events.length,
@@ -902,9 +922,14 @@ async function handle(req, res, opts = {}) {
     } catch (e) {
       return sendJson(res, 400, { error: `не удалось создать папку: ${e.message}` });
     }
-    const name = (String(body.name ?? "").trim() || "new_trace").replace(/[\\/:*?"<>|]+/g, "_");
-    const target = join(resolve(outDir), /\.sor$/i.test(name) ? name : `${name}.sor`);
-    writeFileSync(target, buf);
+    const rawName = String(body.name ?? "").trim() || "new_trace.sor";
+    const name = sanitizeFileName(/\.sor$/i.test(rawName) ? rawName : `${rawName}.sor`);
+    const target = join(resolve(outDir), name);
+    try {
+      writeNewFile(target, buf);
+    } catch (e) {
+      return sendJson(res, 400, { error: `не удалось записать файл: ${e.message}` });
+    }
     return sendJson(res, 200, {
       out: target,
       bytes: buf.length,
@@ -946,7 +971,7 @@ async function handle(req, res, opts = {}) {
           buf = rewriteSor(buf, { pulseNs, averagingTimeS });
         }
         const target = join(resolve(outDir), basename(f));
-        writeFileSync(target, buf);
+        writeNewFile(target, buf);
         written.push(target);
       } catch (e) {
         errors.push({ file: f, error: e.message });
@@ -957,9 +982,10 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/setpoint") {
     const body = await readJson(req);
-    const file = resolve(String(body.file ?? "").trim());
+    const requested = String(body.file ?? "").trim();
+    if (!requested) return sendJson(res, 400, { error: "не указан файл" });
+    const file = resolve(requested);
     if (!isAllowed(opts.allowed, file)) return denyPath(res);
-    if (!file) return sendJson(res, 400, { error: "не указан файл" });
     let buf;
     try {
       buf = readFileSync(file);
@@ -1003,7 +1029,11 @@ async function handle(req, res, opts = {}) {
     mkdirSync(outDir, { recursive: true });
     const stem = sourceStem(file);
     const target = join(outDir, `${stem}_visual.sor`);
-    writeFileSync(target, out);
+    try {
+      writeNewFile(target, out);
+    } catch (e) {
+      return sendJson(res, 400, { error: `не удалось записать файл: ${e.message}` });
+    }
     return sendJson(res, 200, { out: target, changed });
   }
 
