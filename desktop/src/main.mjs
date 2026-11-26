@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { app, BrowserWindow, Menu, dialog, screen, shell } from "electron";
 import { startGui } from "../../exporter/src/gui.mjs";
 import { instanceFiles } from "../../exporter/src/instance.mjs";
+import { navigationDecision, windowOpenDecision } from "./navigation.mjs";
 
 const FILES = instanceFiles();
 const LOG_FILE = join(FILES.dir, "openstv-desktop.log");
@@ -63,13 +64,13 @@ function createWindow(url) {
 
   // Nothing outside the local interface should ever open in this window.
   win.webContents.on("will-navigate", (event, target) => {
-    if (!target.startsWith(url)) {
-      event.preventDefault();
-      if (/^https?:/i.test(target)) shell.openExternal(target);
-    }
+    const decision = navigationDecision(target, url);
+    if (decision === "allow") return;
+    event.preventDefault();
+    if (decision === "external") shell.openExternal(target);
   });
   win.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (/^https?:/i.test(target)) shell.openExternal(target);
+    if (windowOpenDecision(target) === "external") shell.openExternal(target);
     return { action: "deny" };
   });
   // The UI needs no camera/microphone/notifications; deny every permission.
