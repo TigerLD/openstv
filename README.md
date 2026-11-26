@@ -225,7 +225,14 @@ openstv/
     cli.mjs        — CLI: gui / inspect / export / csv / transform
     build.mjs      — сборка dist/OpenSTV.exe и dist/OpenSTV-cli.exe (SEA)
     src/core.mjs   — общая логика: сканирование, отчёты, transform
-    src/gui.mjs    — локальный веб-интерфейс (HTTP + встроенная страница)
+    src/gui.mjs    — локальный веб-интерфейс (HTTP-маршруты)
+    src/page.mjs   — встроенная страница интерфейса (HTML/CSS/JS)
+    src/blocks.mjs — таблица блоков SOR и CRC-16
+    src/text.mjs   — кодировка строковых полей (UTF-8 / cp1251)
+    src/events.mjs — правка списка событий и его геометрии
+    src/paths.mjs  — allowlist путей с учётом символических ссылок
+    src/instance.mjs — порт и токен запущенного экземпляра
+    src/shell.mjs  — запуск процессов и диалогов без shell
     src/sor.mjs    — парсер SR-4731 v1/v2
     src/writer.mjs — правка метаданных SOR, пересборка Map и CRC
     src/generator.mjs — генератор новых SOR v2 (виртуальный OTDR)

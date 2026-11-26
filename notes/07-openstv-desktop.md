@@ -150,7 +150,8 @@ node build.mjs --package    # win-unpacked + dist/OpenSTV.exe
 
 - `gui.mjs` — окно просмотра и API: `/api/trace`, `/api/edit`, `/api/crop`,
   `/api/denoise`, `/api/event`, `/api/measure`, `/api/bidir`, `/api/setpoint`,
-  `/api/create`, `/api/protocol`, `/api/span`;
+  `/api/create`, `/api/protocol`, `/api/span`; разметка и клиентский скрипт
+  страницы — в `page.mjs`;
 - `writer.mjs` — `rewriteSor`: замена DataPts/KeyEvents, правка FxdParams
   (число точек, импульс, время накопления) и пересчёт Map/CRC;
 - `generator.mjs` — сборка SOR v2 с нуля (виртуальный OTDR);
