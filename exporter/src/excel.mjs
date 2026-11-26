@@ -50,6 +50,7 @@ function addInfo(ws, model) {
     ["Конец (B)", model.gen.locationB],
     ["Оператор", model.gen.operator],
     ["Комментарий", model.gen.comment],
+    ["Общие потери, дБ", `${(model.summary?.totalLossDb ?? 0).toFixed(3)} (${model.summary?.totalLossSource === "instrument" ? "прибор" : "расчёт"})`],
     ["Рефлектометр", model.sup.otdr],
     ["Модуль", model.sup.module],
     ["Модуль S/N", model.sup.moduleSerial],
@@ -85,13 +86,15 @@ function addEvents(ws, model) {
       cell.alignment = { vertical: "top", wrapText: col === 7 };
     });
   }
-  // Total splice loss along the trace (the start-of-fiber event is excluded).
+  // Total loss: the instrument value is shown as such, otherwise the event sum.
   const last = model.events[model.events.length - 1];
   if (last) {
-    const total = model.events
-      .filter((e) => e.distanceM > 1)
-      .reduce((a, e) => a + e.spliceLossDb, 0);
-    const row = ws.addRow(["", "Итого потерь на трассе, дБ", "", +total.toFixed(3)]);
+    const instrument = model.summary?.totalLossSource === "instrument";
+    const total = instrument
+      ? model.summary.totalLossDb
+      : model.events.filter((e) => e.distanceM > 1).reduce((a, e) => a + e.spliceLossDb, 0);
+    const label = instrument ? "Итого потерь (прибор), дБ" : "Итого потерь на трассе, дБ";
+    const row = ws.addRow(["", label, "", +total.toFixed(3)]);
     row.getCell(2).font = LABEL_FONT;
     row.getCell(4).font = LABEL_FONT;
     row.eachCell((cell) => (cell.border = BORDER));
@@ -134,9 +137,21 @@ function addTraceSheet(wb, model, sheetName) {
   return ws;
 }
 
-function safeSheetName(name) {
-  const base = name.replace(/\.[^.]+$/, "") || "Трасса";
-  return base.replace(/[\\/?*[\]:]/g, "_").slice(0, 31);
+function safeSheetName(name, used = new Set()) {
+  let base = String(name ?? "").trim();
+  base = base.replace(/\.[^.]+$/, "").trim() || "Трасса";
+  base = base.replace(/[\\/?*[\]:]/g, "_").replace(/[\u0000-\u001f]/g, "").trim();
+  base = base.replace(/^'+|'+$/g, "").trim();
+  base = base.slice(0, 31).trim() || "Трасса";
+  if (/^history$/i.test(base)) base = `_${base}`;
+  let candidate = base;
+  let n = 2;
+  while (used.has(candidate.toLowerCase())) {
+    const suffix = ` (${n++})`;
+    candidate = base.slice(0, 31 - suffix.length).trimEnd() + suffix;
+  }
+  used.add(candidate.toLowerCase());
+  return candidate;
 }
 
 export async function buildWorkbook(models, { summary = true } = {}) {
@@ -175,8 +190,9 @@ export async function buildWorkbook(models, { summary = true } = {}) {
     ws.views = [{ state: "frozen", ySplit: 1 }];
   }
 
+  const usedSheets = new Set(["сводка"]);
   for (const m of models) {
-    addTraceSheet(wb, m);
+    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets));
   }
   return wb;
 }

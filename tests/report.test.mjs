@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { eventsCsv } from "../exporter/src/csv.mjs";
+import { buildWorkbook } from "../exporter/src/excel.mjs";
+import { parseSor } from "../exporter/src/sor.mjs";
+import { toModel } from "../exporter/src/model.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const model = toModel(parseSor(readFileSync(join(here, "fixtures", "small.sor"))), "small.sor");
+
+function withEvents(overrides) {
+  return {
+    ...model,
+    events: model.events.map((e, i) => (i === 0 ? { ...e, ...overrides } : e)),
+  };
+}
+
+test("CSV keeps text that looks like a formula as text", () => {
+  const guarded = {
+    ...withEvents({ comment: "=HYPERLINK(\"http://x\")" }),
+    gen: { ...model.gen, operator: "+7" },
+  };
+  const csv = eventsCsv([guarded]);
+  assert.match(csv, /'=HYPERLINK/);
+  assert.match(csv, /'\+7/);
+});
+
+test("CSV quotes separators and quotes, leaving numbers untouched", () => {
+  const csv = eventsCsv([withEvents({ comment: 'муфта; "новая"' })]);
+  assert.match(csv, /"муфта; ""новая"""/);
+  const dataLine = csv.split("\r\n")[1];
+  assert.match(dataLine, /;-?\d+\.\d{3};/, "numeric loss cells stay numeric");
+});
+
+test("sheet names are unique, valid and not the reserved History", async () => {
+  const a = { ...model, file: "a.sor" };
+  const b = { ...model, file: "a.trc" };
+  const wb = await buildWorkbook([a, b], { summary: false });
+  const names = wb.worksheets.map((ws) => ws.name);
+  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, names.length);
+  assert.ok(names.every((n) => n.length <= 31));
+
+  const weird = await buildWorkbook([{ ...model, file: "x[y]:z*?/\\History.sor" }], { summary: false });
+  const name = weird.worksheets[0].name;
+  assert.doesNotMatch(name, /[\\/?*[\]:]/);
+  assert.notEqual(name.toLowerCase(), "history");
+});
+
+test("Excel total is marked as instrument when the file stores it", async () => {
+  const instrumented = {
+    ...model,
+    summary: { ...model.summary, totalLossDb: 1.234, totalLossSource: "instrument" },
+  };
+  const wb = await buildWorkbook([instrumented], { summary: false });
+  const ws = wb.worksheets[0];
+  const values = [];
+  ws.eachRow((row) => row.eachCell((cell) => values.push(cell.value)));
+  assert.ok(values.some((v) => typeof v === "string" && v.includes("Итого потерь (прибор)")));
+  assert.ok(values.some((v) => typeof v === "string" && v.includes("(прибор)")));
+  assert.ok(values.some((v) => v === 1.234));
+});

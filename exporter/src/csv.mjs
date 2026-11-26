@@ -6,6 +6,13 @@ const esc = (v) => {
   return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+// Excel treats a leading =, +, - or @ as a formula when importing CSV.
+// Text fields are prefixed with an apostrophe so they stay text.
+const escText = (v) => {
+  const s = v === null || v === undefined ? "" : String(v);
+  return esc(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
+};
+
 export function eventsCsv(models) {
   const lines = [];
   lines.push([
@@ -15,20 +22,20 @@ export function eventsCsv(models) {
   for (const m of models) {
     for (const e of m.events) {
       lines.push([
-        m.file,
+        escText(m.file),
         m.date.toISOString().slice(0, 19).replace("T", " "),
         m.wavelengthNm,
-        m.gen.cableId,
-        m.gen.fiberId,
-        m.gen.operator,
+        escText(m.gen.cableId),
+        escText(m.gen.fiberId),
+        escText(m.gen.operator),
         e.number,
-        e.type,
+        escText(e.type),
         (e.distanceM / 1000).toFixed(6),
         e.spliceLossDb.toFixed(3),
         e.reflectionLossDb.toFixed(3),
         e.slopeDbPerKm.toFixed(3),
-        e.comment,
-      ].map(esc).join(";"));
+        escText(e.comment),
+      ].join(";"));
     }
   }
   return lines.join("\r\n");
