@@ -571,9 +571,9 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/crop") {
     const body = await readJson(req);
-    const file = resolve(String(body.file ?? "").trim());
+    if (!String(body.file ?? "").trim()) return sendJson(res, 400, { error: "не указан файл" });
+    const file = resolve(String(body.file).trim());
     if (!isAllowed(opts.allowed, file)) return denyPath(res);
-    if (!file) return sendJson(res, 400, { error: "не указан файл" });
     let buf;
     try {
       buf = readFileSync(file);
@@ -625,7 +625,7 @@ async function handle(req, res, opts = {}) {
     }
     kept.forEach((ev, i) => (ev.number = i + 1));
 
-    const summary = evs.summary
+    const shifted = evs.summary
       ? {
           ...evs.summary,
           lossStartRaw: Math.max(0, evs.summary.lossStartRaw - shiftRaw),
@@ -634,6 +634,7 @@ async function handle(req, res, opts = {}) {
           orlFinishRaw: Math.max(0, evs.summary.orlFinishRaw - shiftRaw),
         }
       : null;
+    const summary = refreshSummary(shifted, kept).summary;
 
     let out;
     try {

@@ -127,6 +127,47 @@ test("scan returns one page at a time and reports the full count", async (t) => 
   assert.deepEqual(overlap, []);
 });
 
+test("cropping writes fewer points, a shorter range and a valid CRC", async (t) => {
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  t.after(close);
+  const base = new URL(url).origin;
+  const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+  const dir = mkdtempSync(join(tmpdir(), "openstv-crop-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "trace.sor");
+  copyFileSync(join(fixtures, "small.sor"), source);
+  const original = parseSor(readFileSync(source));
+
+  await fetch(`${base}/api/scan`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-openstv-token": token },
+    body: JSON.stringify({ dir }),
+  });
+
+  const half = Math.round(original.fxd.rangeM / 2);
+  const res = await fetch(`${base}/api/crop`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-openstv-token": token },
+    body: JSON.stringify({ file: source, aM: 0, bM: half, outDir: dir }),
+  });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+
+  const cropped = parseSor(readFileSync(payload.out));
+  assert.ok(cropped.fxd.numDataPoints < original.fxd.numDataPoints);
+  assert.ok(cropped.fxd.rangeM < original.fxd.rangeM + 0.001);
+  assert.ok(cropped.fxd.rangeM >= half - 5);
+  assert.equal(cropped.checksum.match, true);
+  for (const ev of cropped.events.events) {
+    assert.ok(ev.distanceM <= cropped.fxd.rangeM + cropped.fxd.resolutionM);
+    assert.ok(ev.distanceM >= -1e-6);
+  }
+  const summary = cropped.events.summary;
+  if (summary && Number.isFinite(summary.lossEndM)) {
+    assert.ok(summary.lossEndM <= cropped.fxd.rangeM + cropped.fxd.resolutionM * 2);
+  }
+});
+
 test("event editing writes a new trace and keeps the event list ordered", async (t) => {
   const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
   t.after(close);
