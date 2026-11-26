@@ -221,8 +221,8 @@ export function createSor(opts = {}) {
 
   const fileBlocks = blocks.map((b) => ({
     name: b.name,
-    version: b.version ?? 1,
+    version: b.version ?? 200,
     body: Buffer.concat([cstr(b.name), b.data]),
   }));
-  return assembleV2(2, fileBlocks);
+  return assembleV2(200, fileBlocks);
 }
