@@ -97,6 +97,36 @@ test("API reads only paths selected by the user", async (t) => {
   assert.equal(tooMany.status, 413);
 });
 
+test("scan returns one page at a time and reports the full count", async (t) => {
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  t.after(close);
+  const base = new URL(url).origin;
+  const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+  const dir = mkdtempSync(join(tmpdir(), "openstv-scan-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ["a.sor", "b.sor", "c.sor"]) copyFileSync(join(fixtures, "small.sor"), join(dir, name));
+
+  const call = (offset) =>
+    fetch(`${base}/api/scan`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-openstv-token": token },
+      body: JSON.stringify({ dir, offset, limit: 2 }),
+    }).then((r) => r.json());
+
+  const first = await call(0);
+  assert.equal(first.total, 2);
+  assert.equal(first.foundTotal, 3);
+  assert.equal(first.nextOffset, 2);
+
+  const second = await call(first.nextOffset);
+  assert.equal(second.total, 1);
+  assert.equal(second.foundTotal, 3);
+  assert.equal(second.nextOffset, null);
+
+  const overlap = first.rows.map((r) => r.path).filter((p) => second.rows.some((r) => r.path === p));
+  assert.deepEqual(overlap, []);
+});
+
 test("event editing writes a new trace and keeps the event list ordered", async (t) => {
   const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
   t.after(close);

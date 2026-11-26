@@ -1258,6 +1258,8 @@ async function printAll() {
 }
 
 var pickedFiles = null;
+var SCAN_PAGE = 250;
+var MAX_SCAN = 1000;
 
 function applyScan(j) {
   rows = j.rows;
@@ -1286,10 +1288,29 @@ async function scan() {
   busy(true);
   log(useFiles ? "Читаю выбранные файлы: " + pickedFiles.length + " …" : "Сканирую " + dir + " …");
   try {
-    var j = await api("/api/scan", useFiles
-      ? { files: pickedFiles }
-      : { dir: dir, recursive: $("#rec").checked });
-    applyScan(j);
+    var request = useFiles
+      ? function (offset, limit) { return api("/api/scan", { files: pickedFiles.slice(offset, offset + limit) }); }
+      : function (offset, limit) { return api("/api/scan", { dir: dir, recursive: $("#rec").checked, offset: offset, limit: limit }); };
+    var acc = null;
+    var offset = 0;
+    var truncated = false;
+    for (;;) {
+      var j = await request(offset, SCAN_PAGE);
+      if (!acc) {
+        acc = { rows: [], errors: [], events: 0, source: j.source, suggest: j.suggest, foundTotal: j.foundTotal };
+      }
+      acc.rows = acc.rows.concat(j.rows);
+      acc.errors = acc.errors.concat(j.errors);
+      acc.events += j.events;
+      if (j.nextOffset == null) break;
+      if (acc.rows.length >= MAX_SCAN) { truncated = true; break; }
+      offset = j.nextOffset;
+    }
+    acc.total = acc.rows.length;
+    applyScan(acc);
+    if (truncated) {
+      log("Показаны первые " + acc.rows.length + " из " + acc.foundTotal + " — уточните папку", "warn");
+    }
   } catch (e) {
     log(e.message, "err");
   } finally {
@@ -1981,14 +2002,16 @@ async function handle(req, res, opts = {}) {
         files = collect([dir], { recursive: body.recursive !== false });
         base = resolve(dir).replace(/[\\/]+$/, "");
         allowPath(opts.allowed, base);
-        files.forEach((f) => allowPath(opts.allowed, f));
       }
     }
-    if (files.length === 0) {
-      return sendJson(res, 200, { rows: [], total: 0, events: 0, errors: [], suggest: null });
+    const foundTotal = files.length;
+    if (foundTotal === 0) {
+      return sendJson(res, 200, { rows: [], total: 0, foundTotal: 0, events: 0, errors: [], suggest: null, nextOffset: null });
     }
-    if (tooManyFiles(res, files)) return;
-    const entries = loadEntries(files);
+    const offset = Math.max(0, Math.floor(Number(body.offset) || 0));
+    const limit = Math.min(MAX_FILES, Math.max(1, Math.floor(Number(body.limit) || MAX_FILES)));
+    const pageFiles = files.slice(offset, offset + limit);
+    const entries = loadEntries(pageFiles);
     const rows = [];
     const errors = [];
     let events = 0;
@@ -2005,6 +2028,10 @@ async function handle(req, res, opts = {}) {
     return sendJson(res, 200, {
       rows,
       total: rows.length,
+      foundTotal,
+      offset,
+      limit,
+      nextOffset: offset + pageFiles.length < foundTotal ? offset + pageFiles.length : null,
       events,
       errors,
       source: picked.length ? "files" : "dir",
