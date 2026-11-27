@@ -123,3 +123,32 @@ test("readTraceData reports the scale factor stored in the file", () => {
   assert.equal(data.countsPerDb, 2000);
   assert.equal(parseSor(buf).checksum.match, true);
 });
+
+function cstrEnd(buf, start) {
+  let p = start;
+  while (p < buf.length && buf[p] !== 0) p++;
+  return p + 1;
+}
+
+test("wavelength accepts both plain nm and 0.1 nm encodings", () => {
+  for (const raw of [1310, 13100]) {
+    const { version, entries } = split(original);
+    const copy = entries.map((e) => ({ name: e.name, version: e.version, body: Buffer.from(e.body) }));
+
+    const gen = copy.find((e) => e.name === "GenParams");
+    // "GenParams\0" + language(2) + cable cstr + fiber cstr + fiber type(2).
+    let p = "GenParams\0".length + 2;
+    p = cstrEnd(gen.body, p);
+    p = cstrEnd(gen.body, p);
+    gen.body.writeUInt16LE(raw, p + 2);
+
+    const fxd = copy.find((e) => e.name === "FxdParams");
+    // "FxdParams\0" + date(4) + units(2).
+    fxd.body.writeUInt16LE(raw, "FxdParams\0".length + 4 + 2);
+
+    const sor = parseSor(assemble(copy, version));
+    assert.equal(sor.gen.wavelengthNm, 1310, `GenParams raw ${raw}`);
+    assert.equal(sor.fxd.wavelengthNm, 1310, `FxdParams raw ${raw}`);
+    assert.equal(sor.checksum.match, true);
+  }
+});

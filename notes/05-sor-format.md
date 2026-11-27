@@ -3,6 +3,11 @@
 Разобрано на обезличенных образцах SOR (Bellcore 2.0). Реальные файлы приборов
 в репозиторий не входят.
 
+Источники полей: **С** — SR-4731/Bellcore (публичное описание формата);
+**Ф** — проверено на обезличенных файлах приборов из `samples/`;
+**Г** — гипотеза, закрытая автотестом (указан файл);
+**П** — публичная реализация (pyOTDR/sor-reader) и её документация.
+
 ## Общая структура (v2)
 
 ```
@@ -12,71 +17,75 @@ entry = name\0 | u16 version (200) | u32 size
 body  = name\0 | data...
 ```
 
-- `size` — **полный** размер блока, включая имя и завершающий NUL.
+- `size` — **полный** размер блока, включая имя и завершающий NUL
+  (С; проверено Ф — `tests/blocks.test.mjs`).
 - `mapSize` — полный размер блока Map (u32). В ранних редакциях этих заметок
   он ошибочно описывался как два поля `u16`; это ошибка: старшие 16 бит —
-  продолжение того же u32, отдельного поля там нет.
-- `blockCount` включает сам Map.
-- Тела блоков идут подряд сразу после Map; их начало = `mapSize`.
+  продолжение того же u32, отдельного поля там нет (Ф — `tests/blocks.test.mjs`).
+- `blockCount` включает сам Map (С, Ф).
+- Тела блоков идут подряд сразу после Map; их начало = `mapSize` (С, Ф).
 - Порядок в файле: GenParams, SupParams, FxdParams, KeyEvents, DataPts,
-  OTDRUsrParams (необязательный), Cksum.
+  OTDRUsrParams (необязательный), Cksum (Ф).
 - Cksum — последние 2 байта файла; CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF)
-  по всем байтам от 0 до начала CRC, **включая** `Cksum\0` и версию.
+  по всем байтам от 0 до начала CRC, **включая** `Cksum\0` и версию
+  (С, Ф — `tests/blocks.test.mjs`, `tests/byteedit.test.mjs`).
 
 ## GenParams (v2)
 
-| Поле | Тип | Пример |
-|---|---|---|
-| language | 2 байта ASCII | `EN` |
-| cable ID | cstr | `SM` |
-| fiber ID | cstr | `32` |
-| fiber type | u16 | 652 |
-| wavelength | u16 | **1310** (см. ниже) |
-| location A | cstr | `1km` |
-| location B | cstr | `1m` |
-| cable code / fiber type | cstr | ` ` |
-| build condition | 2 байта | `NC` |
-| user offset | i32 | 0 |
-| user offset distance | i32 | 0 |
-| operator | cstr | `Test Operator` |
-| comment | cstr | |
+| Поле | Тип | Пример | Источник |
+|---|---|---|---|
+| language | 2 байта ASCII | `EN` | С |
+| cable ID | cstr | `SM` | С+Ф |
+| fiber ID | cstr | `32` | С+Ф |
+| fiber type | u16 | 652 | С+Ф |
+| wavelength | u16 | **1310** (см. ниже) | Ф+Г (`tests/writer.test.mjs`) |
+| location A | cstr | `1km` | С+Ф |
+| location B | cstr | `1m` | С+Ф |
+| cable code / fiber type | cstr | ` ` | С+Ф |
+| build condition | 2 байта | `NC` | С+Ф |
+| user offset | i32 | 0 | С |
+| user offset distance | i32 | 0 | С |
+| operator | cstr | `Test Operator` | С+Ф |
+| comment | cstr | | С+Ф |
 
 ## FxdParams
 
-| Поле | Тип | Пример |
-|---|---|---|
-| date/time | u32 (unix) | 1729080358 |
-| units | 2 байта | `km` |
-| wavelength | u16 | **1310** |
-| acquisition offset | i32 | 0 |
-| acquisition offset distance | i32 | 0 |
-| pulse width entries | u16 | 1 |
-| pulse widths | u16 × n | 5 |
-| sample spacing | u32 × 1e-8 мкс | 707565 → 0.00707565 мкс |
-| number of data points | u32 | 1508 |
-| index of refraction | u32 × 1e-5 | 146600 → 1.466 |
-| backscatter | u16 × 0.1 дБ (со знаком −) | −79.4 |
-| number of averages | u32 | 0 |
-| averaging time | u16 × 0.1 с | 10 |
-| range | u32 | |
-| acquisition range distance | i32 | 20 (км) |
-| front panel offset | i32 | 0 |
-| noise floor level | u16 | 65535 |
-| noise floor scale | i16 | 1000 |
-| power offset first point | u16 | 0 |
-| loss threshold | u16 × 1e-3 | 1 |
-| reflection threshold | u16 × −1e-3 | −1 |
-| end-of-trace threshold | u16 × 1e-3 | |
-| trace type | 2 байта | `ST` |
-| X1..Y2 | i32 × 4 | |
+| Поле | Тип | Пример | Источник |
+|---|---|---|---|
+| date/time | u32 (unix) | 1729080358 | С+Ф |
+| units | 2 байта | `km` | С+Ф |
+| wavelength | u16 | **1310** | Ф+Г (`tests/writer.test.mjs`) |
+| acquisition offset | i32 | 0 | С |
+| acquisition offset distance | i32 | 0 | С (v2) |
+| pulse width entries | u16 | 1 | С+Ф |
+| pulse widths | u16 × n | 5 | С+Ф |
+| sample spacing | u32 × 1e-8 мкс | 707565 → 0.00707565 мкс | С+Ф |
+| number of data points | u32 | 1508 | С+Ф |
+| index of refraction | u32 × 1e-5 | 146600 → 1.466 | С+Ф |
+| backscatter | u16 × 0.1 дБ (со знаком −) | −79.4 | С+Ф |
+| number of averages | u32 | 0 | С |
+| averaging time | u16 × 0.1 с | 10 | С+Ф |
+| range | u32 | | С+Ф |
+| acquisition range distance | i32 | 20 (км) | С (v2) |
+| front panel offset | i32 | 0 | С |
+| noise floor level | u16 | 65535 | Ф |
+| noise floor scale | i16 | 1000 | Ф |
+| power offset first point | u16 | 0 | С |
+| loss threshold | u16 × 1e-3 | 1 | С |
+| reflection threshold | u16 × −1e-3 | −1 | С |
+| end-of-trace threshold | u16 × 1e-3 | | С |
+| trace type | 2 байта | `ST` | С+Ф |
+| X1..Y2 | i32 × 4 | | С |
 
 ### Единицы длины волны — важное расхождение
 
 SR-4731 v2 требует хранить длину волны в **0.1 нм** (13100 для 1310 нм).
 В разобранных файлах записано **1310**, то есть прибор пишет нанометры как есть.
-`sor-reader` умножает на 0.1 и выдаёт `131.0 nm`, что неверно для этих файлов.
 
-Правило: если raw ≥ 8000 — это 0.1 нм (делим на 10), иначе — уже нм.
+Правило (Г, закрыто тестом `tests/writer.test.mjs`): если raw ≥ 8000 — это
+0.1 нм (делим на 10), иначе — уже нм. Тест собирает оба варианта GenParams и
+FxdParams и проверяет, что оба дают 1310 нм. `sor-reader` умножает на 0.1 без
+такой проверки и выдаёт `131.0 nm`, что для этих файлов неверно (П).
 
 ## KeyEvents (v2)
 
@@ -97,13 +106,18 @@ for each:
   cstr comment
 ```
 
+Источник: С (структура и типы полей); Ф (реальные значения, 8-байтовый тип
+события, комментарии); П (формула перевода raw в расстояние).
+
 Перевод времени в расстояние (как в pyOTDR/sor-reader):
 `dist_km = raw * 1e-4 * c / n`, где `c = 0.299792458 км/мкс`.
-Деления на 2 нет — прибор уже хранит одностороннее время.
+Деления на 2 нет — прибор уже хранит одностороннее время (П; косвенно
+проверено на файлах — `tests/sor.test.mjs` держит события внутри трассы).
 
 Тип события: `[0|1|2][A|M|...][4 hex]L[S|E]`.
-`FFFF` в средней части — «порог не задан» (встречается `1FFFFFLS`).
-Расшифровка: 0 — потери, 1 — отражение, 2 — мульти; A — авто, M — ручное.
+`FFFF` в средней части — «порог не задан» (встречается `1FFFFFLS`) (Ф).
+Расшифровка: 0 — потери, 1 — отражение, 2 — мульти; A — авто, M — ручное
+(Ф+Г: `tests/events.test.mjs` — отрицательное отражение даёт `1FFFFFLS`).
 
 ## DataPts
 
@@ -111,11 +125,15 @@ for each:
 u32 N
 i16 number of traces (1)
 u32 N (повтор)
-u16 scaling factor × 1e-3
+u16 scaling factor
 u16[N] raw
 ```
 
-Уровень: `power = (max(raw) - raw) * scale`.
+Источник: С (поля и порядок); Ф (`scaleRaw = 1000` в образцах, один набор
+точек); Г (`tests/writer.test.mjs` — масштаб берётся из файла, а не из
+константы).
+
+В коде `scaling factor` трактуется как число отсчётов на дБ
+(1000 → 0.001 дБ на отсчёт), как в SR-4731.
+Уровень: `power = (max(raw) - raw) / countsPerDb`.
 Ось X: `x_м = i * sampleSpacing * c / n` (в метрах).
-
-
