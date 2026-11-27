@@ -204,6 +204,16 @@ test("cropping writes fewer points, a shorter range and a valid CRC", async (t) 
   if (summary && Number.isFinite(summary.lossEndM)) {
     assert.ok(summary.lossEndM <= cropped.fxd.rangeM + cropped.fxd.resolutionM * 2);
   }
+  if (summary) {
+    for (const key of ["lossStartRaw", "lossEndRaw", "orlStartRaw", "orlFinishRaw"]) {
+      if (typeof summary[key] === "number") {
+        assert.ok(
+          summary[key] >= 0 && summary[key] <= cropped.fxd.numDataPoints - 1,
+          `${key}=${summary[key]} must stay inside the cropped trace`
+        );
+      }
+    }
+  }
 });
 
 test("event editing writes a new trace and keeps the event list ordered", async (t) => {

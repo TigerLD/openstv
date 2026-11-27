@@ -631,13 +631,15 @@ async function handle(req, res, opts = {}) {
     }
     kept.forEach((ev, i) => (ev.number = i + 1));
 
+    const maxRaw = newData.n - 1;
+    const clampRaw = (v) => Math.max(0, Math.min(maxRaw, v));
     const shifted = evs.summary
       ? {
           ...evs.summary,
-          lossStartRaw: Math.max(0, evs.summary.lossStartRaw - shiftRaw),
-          lossEndRaw: Math.max(0, evs.summary.lossEndRaw - shiftRaw),
-          orlStartRaw: Math.max(0, evs.summary.orlStartRaw - shiftRaw),
-          orlFinishRaw: Math.max(0, evs.summary.orlFinishRaw - shiftRaw),
+          lossStartRaw: clampRaw(evs.summary.lossStartRaw - shiftRaw),
+          lossEndRaw: clampRaw(evs.summary.lossEndRaw - shiftRaw),
+          orlStartRaw: clampRaw(evs.summary.orlStartRaw - shiftRaw),
+          orlFinishRaw: clampRaw(evs.summary.orlFinishRaw - shiftRaw),
         }
       : null;
     const summary = refreshSummary(shifted, kept).summary;
