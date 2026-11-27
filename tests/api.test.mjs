@@ -1,0 +1,162 @@
+// API-level checks for the operations that write new traces and reports.
+// They go through the real HTTP server so route wiring and path checks are
+// exercised together with the writers.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { startGui } from "../exporter/src/gui.mjs";
+import { parseSor } from "../exporter/src/sor.mjs";
+import { readTraceData } from "../exporter/src/writer.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+async function setup(t) {
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  t.after(close);
+  const base = new URL(url).origin;
+  const dir = mkdtempSync(join(tmpdir(), "openstv-api-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "trace.sor");
+  copyFileSync(join(here, "fixtures", "small.sor"), source);
+  const post = (path, body) =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-openstv-token": token },
+      body: JSON.stringify(body),
+    });
+  const scan = await post("/api/scan", { dir }).then((r) => r.json());
+  assert.ok(scan.total >= 1, "the working folder must be allowed for writes");
+  return { base, token, dir, source, post };
+}
+
+test("measurement parameters are written into the trace", async (t) => {
+  const { dir, source, post } = await setup(t);
+  const outDir = join(dir, "measured");
+  const res = await post("/api/measure", {
+    files: [source],
+    outDir,
+    ior: 1.5,
+    pulseNs: 20,
+    averagingTimeS: 5,
+  });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  assert.equal(payload.written, 1);
+  assert.deepEqual(payload.errors, []);
+
+  const parsed = parseSor(readFileSync(join(outDir, "trace.sor")));
+  assert.equal(parsed.fxd.indexOfRefraction.toFixed(5), "1.50000");
+  assert.equal(parsed.fxd.pulseWidths[0], 20);
+  assert.equal(parsed.fxd.averagingTimeS, 5);
+  assert.equal(parsed.checksum.match, true);
+
+  // The same output name must not be overwritten on a second run.
+  const again = await post("/api/measure", { files: [source], outDir, ior: 1.5 });
+  assert.equal(again.status, 200);
+  const second = await again.json();
+  assert.equal(second.written, 0);
+  assert.match(second.errors[0].error, /уже существует/);
+});
+
+test("denoise changes only the selected span and keeps the CRC", async (t) => {
+  const { dir, source, post } = await setup(t);
+  const before = parseSor(readFileSync(source));
+  const res = await post("/api/denoise", { file: source, aM: 100, bM: 300, width: 31, outDir: dir });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  assert.equal(payload.width, 31);
+
+  const after = parseSor(readFileSync(payload.out));
+  assert.equal(after.checksum.match, true);
+  assert.equal(after.data.raw[0], before.data.raw[0], "points before the span stay untouched");
+  const last = after.data.raw.length - 1;
+  assert.equal(after.data.raw[last], before.data.raw[last], "points after the span stay untouched");
+  const span = after.data.raw.slice(10, 200);
+  assert.notDeepEqual(span, before.data.raw.slice(10, 200));
+});
+
+test("visual editing only moves the requested points", async (t) => {
+  const { dir, source, post } = await setup(t);
+  const data = readTraceData(readFileSync(source));
+  const resolution = parseSor(readFileSync(source)).fxd.resolutionM;
+  const index = Math.min(50, data.n - 1);
+  const distanceM = index * resolution;
+
+  const res = await post("/api/setpoint", {
+    file: source,
+    points: [{ distanceM, levelDb: 10 }],
+    outDir: dir,
+  });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  assert.equal(payload.changed, 1);
+
+  const edited = readTraceData(readFileSync(payload.out));
+  assert.notEqual(edited.raw[index], data.raw[index]);
+  assert.equal(edited.raw[index + 1], data.raw[index + 1]);
+  assert.equal(parseSor(readFileSync(payload.out)).checksum.match, true);
+});
+
+test("batch transform applies fields, numbering and the name template", async (t) => {
+  const { dir, source, post } = await setup(t);
+  const outDir = join(dir, "transformed");
+  const res = await post("/api/transform", {
+    files: [source],
+    outDir,
+    fiberStart: 7,
+    cable: "NEW-CABLE",
+    template: "{fiber}_{name}.{ext}",
+  });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  assert.equal(payload.written, 1);
+  assert.deepEqual(payload.errors, []);
+
+  const parsed = parseSor(readFileSync(join(outDir, "7_trace.sor")));
+  assert.equal(parsed.gen.fiberId, "7");
+  assert.equal(parsed.gen.cableId, "NEW-CABLE");
+  assert.equal(parsed.checksum.match, true);
+});
+
+test("bidirectional comparison pairs the loss of both directions", async (t) => {
+  const { source, post } = await setup(t);
+  // The same trace serves as both directions: every event must pair with itself.
+  const res = await post("/api/bidir", { file: source, backFile: source });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  const events = parseSor(readFileSync(source)).events.events;
+  assert.equal(payload.pairs.length, events.length);
+  for (const pair of payload.pairs) {
+    assert.equal(pair.backwardLossDb, pair.forwardLossDb);
+    assert.equal(pair.averageLossDb, Number(pair.forwardLossDb.toFixed(3)));
+  }
+});
+
+test("protocol, span report and exports are produced through the API", async (t) => {
+  const { dir, source, post } = await setup(t);
+
+  const protocolPath = join(dir, "protocol.html");
+  const protocol = await post("/api/protocol", { files: [source], out: protocolPath, kind: "rd-4" });
+  assert.equal(protocol.status, 200);
+  const html = readFileSync(protocolPath, "utf8");
+  assert.match(html, /ПРОТОКОЛ/);
+  assert.match(html, /норма не задана/i);
+
+  const spanPath = join(dir, "span.xlsx");
+  const span = await post("/api/span", { files: [source], out: spanPath, eventA: 1, eventB: 2 });
+  assert.equal(span.status, 200);
+  const xlsx = readFileSync(spanPath);
+  assert.equal(xlsx.subarray(0, 2).toString("latin1"), "PK");
+  assert.ok(xlsx.length > 1000);
+
+  const csvPath = join(dir, "events.csv");
+  const csv = await post("/api/export", { files: [source], type: "csv", out: csvPath });
+  assert.equal(csv.status, 200);
+  const text = readFileSync(csvPath, "utf8");
+  assert.match(text, /Файл;Дата;/);
+  assert.match(text, /trace\.sor/);
+});
