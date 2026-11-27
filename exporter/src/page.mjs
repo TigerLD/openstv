@@ -1256,7 +1256,7 @@ async function scan() {
   log(useFiles ? "Читаю выбранные файлы: " + pickedFiles.length + " …" : "Сканирую " + dir + " …");
   try {
     var request = useFiles
-      ? function (offset, limit) { return api("/api/scan", { files: pickedFiles.slice(offset, offset + limit) }); }
+      ? function (offset, limit) { return api("/api/scan", { files: pickedFiles, offset: offset, limit: limit }); }
       : function (offset, limit) { return api("/api/scan", { dir: dir, recursive: $("#rec").checked, offset: offset, limit: limit }); };
     var acc = null;
     var offset = 0;
