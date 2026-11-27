@@ -223,7 +223,8 @@ export function readTraceData(buf) {
   if (12 + n * 2 > data.length) throw new SorError("DataPts: массив точек выходит за пределы блока");
   const raw = new Uint16Array(n);
   for (let i = 0; i < n; i++) raw[i] = data.readUInt16LE(12 + i * 2);
-  return { n, numTraces, n2, scaleRaw, raw, format: 2 };
+  const countsPerDb = scaleRaw > 0 ? scaleRaw : 1000;
+  return { n, numTraces, n2, scaleRaw, countsPerDb, raw, format: 2 };
 }
 
 function buildTraceData({ n, numTraces, n2, scaleRaw, raw }) {

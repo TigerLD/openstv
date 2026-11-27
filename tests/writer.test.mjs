@@ -5,7 +5,7 @@ import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parseSor, SorError } from "../exporter/src/sor.mjs";
-import { updateSor } from "../exporter/src/writer.mjs";
+import { updateSor, readTraceData } from "../exporter/src/writer.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const original = readFileSync(joinPath(here, "fixtures", "small.sor"));
@@ -109,4 +109,17 @@ test("unknown vendor blocks survive a metadata edit byte-for-byte", () => {
 test("Cksum that is not the last block is rejected on write", () => {
   const bad = withVendor(false);
   assert.throws(() => updateSor(bad, {}), (e) => e instanceof SorError && /последним/.test(e.message));
+});
+
+test("readTraceData reports the scale factor stored in the file", () => {
+  const { version, entries } = split(original);
+  const copy = entries.map((e) => ({ name: e.name, version: e.version, body: Buffer.from(e.body) }));
+  const dataPts = copy.find((e) => e.name === "DataPts");
+  // Body starts with "DataPts\0" (8), then u32 N, i16 traces, u32 N2, u16 scale.
+  dataPts.body.writeUInt16LE(2000, 8 + 4 + 2 + 4);
+  const buf = assemble(copy, version);
+  const data = readTraceData(buf);
+  assert.equal(data.scaleRaw, 2000);
+  assert.equal(data.countsPerDb, 2000);
+  assert.equal(parseSor(buf).checksum.match, true);
 });
