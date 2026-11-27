@@ -60,6 +60,7 @@ function readMap2(buf, p0) {
     entries.push({ name: name.text, version: blockVersion, size });
   }
   const blocks = [];
+  if (p > mapSize) throw new SorError("Map: таблица блоков выходит за размер Map");
   let off = mapSize;
   for (const e of entries) {
     if (e.size > buf.length - off) throw new SorError(`Map: блок ${e.name} выходит за конец файла`);

@@ -63,3 +63,25 @@ test("writing a v1 (no Map) file is reported clearly", () => {
   ]);
   assert.throws(() => updateSor(v1, {}), (e) => e instanceof SorError && /Map/.test(e.message));
 });
+
+test("a Map table that runs past its declared size is rejected", () => {
+  const entry = Buffer.alloc(16);
+  entry.write("GenParams\0", 0, "latin1");
+  entry.writeUInt16LE(1, 10);
+  entry.writeUInt32LE(20, 12);
+  // The body looks like another valid entry, so only the mapSize bound stops it.
+  const body = Buffer.alloc(20);
+  body.write("GenParams\0", 0, "latin1");
+  body.writeUInt16LE(1, 10);
+  body.writeUInt32LE(20, 12);
+  const header = Buffer.alloc(12);
+  header.write("Map\0", 0, "latin1");
+  header.writeUInt16LE(200, 4);
+  header.writeUInt32LE(28, 6);
+  header.writeUInt16LE(3, 10);
+  const buf = Buffer.concat([header, entry, body]);
+  assert.throws(
+    () => parseSor(buf),
+    (e) => e instanceof SorError && /таблица блоков/.test(e.message)
+  );
+});
