@@ -32,11 +32,11 @@ function i32(v) {
 // Split a v2 file into ordered blocks; the parser uses the same table reader.
 function readBlocks(buf) {
   if (buf.length < 4 || buf.toString("latin1", 0, 4) !== "Map\0") {
-    throw new SorError("запись поддерживается только для Bellcore 2.0 (блок Map)");
+    throw new SorError("SOR v1 не поддерживается: запись возможна только для Bellcore 2.0 (блок Map)");
   }
   const table = readBlockTable(buf);
   if (table.format !== 2) {
-    throw new SorError("запись поддерживается только для Bellcore 2.0 (блок Map)");
+    throw new SorError("SOR v1 не поддерживается: запись возможна только для Bellcore 2.0 (блок Map)");
   }
   return table;
 }

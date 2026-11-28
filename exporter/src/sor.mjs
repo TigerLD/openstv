@@ -1,6 +1,7 @@
 // Minimal, dependency-free SR-4731 (Bellcore/Telcordia) SOR parser.
-// Supports v1.x (no block names) and v2.x (named blocks + Map).
-// Units follow what the instrument actually wrote; see notes/05-sor-format.md.
+// Supports v2.x (named blocks + Map). v1 files are rejected with a clear error:
+// they have no Map and no block sizes, and no v1 sample is available to verify
+// a reader. Units follow what the instrument actually wrote; see notes/05.
 
 import { decodeField } from "./text.mjs";
 import { SorError } from "./errors.mjs";
@@ -42,7 +43,7 @@ class Reader {
 }
 
 // Block layout is handled by blocks.mjs so the parser and writer share one
-// interpretation of the Map table and of v1 block order.
+// interpretation of the Map table.
 
 function parseGenParams(r, block) {
   r.seek(block.dataStart).setLimit(block.start + block.size);

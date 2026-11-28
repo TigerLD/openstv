@@ -75,38 +75,18 @@ function readMap2(buf, p0) {
   return { format: 2, version, mapSize, mapEnd: p, blocks };
 }
 
-function readV1(buf) {
-  const names = ["GenParams", "SupParams", "FxdParams", "KeyEvents", "DataPts", "Cksum"];
-  const blocks = [];
-  let start = 0;
-  for (const expected of names) {
-    const head = readCstrAt(buf, start);
-    if (head.text !== expected) break;
-    let p = head.next;
-    if (p + 4 > buf.length) throw new SorError(`v1: заголовок блока ${head.text} обрезан`);
-    const version = buf.readUInt16LE(p); p += 2;
-    const size = buf.readUInt16LE(p); p += 2;
-    if (size < head.text.length + 1 || size > buf.length - start) {
-      throw new SorError(`v1: блок ${head.text} выходит за конец файла`);
-    }
-    blocks.push({
-      name: head.text,
-      version,
-      size,
-      start,
-      dataStart: p,
-      body: buf.subarray(start, start + size),
-    });
-    start += size;
-  }
-  return { format: 1, blocks };
-}
-
-// v2 files start with a "Map" block; v1 files start with GenParams.
+// v2 files start with a "Map" block. Bellcore 1.0 files have no Map and no
+// block sizes; they need a separate reader that has not been verified against
+// a real v1 sample, so they are rejected instead of being guessed.
 export function readBlockTable(buf) {
   try {
     const head = readCstrAt(buf, 0);
-    return head.text === "Map" ? readMap2(buf, head.next) : readV1(buf);
+    if (head.text !== "Map") {
+      throw new SorError(
+        `SOR v1 (${head.text}) не поддерживается: нет блока Map; нужен образец v1 для проверки`
+      );
+    }
+    return readMap2(buf, head.next);
   } catch (e) {
     if (e instanceof SorError) throw e;
     throw new SorError(`не удалось разобрать структуру файла: ${e.message}`);

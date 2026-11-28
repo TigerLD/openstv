@@ -26,7 +26,8 @@ SOR/Bellcore для Windows. Читает открытый формат SOR, н�
 **[ ]** — не сделано.
 
 - [x] Формат SOR разобран и задокументирован — `notes/05-sor-format.md`
-- [x] Парсер SR-4731 v1/v2, `SorError`, лимиты; round-trip и CRC покрыты тестами
+- [x] Парсер SR-4731 v2 (Bellcore 2.0), `SorError`, лимиты; round-trip и CRC покрыты тестами
+  (v1 отклоняется с понятной ошибкой — нет образца для проверки)
 - [x] Пакетный экспорт Excel/CSV (`exporter/cli.mjs`) — проверено запуском
 - [x] Тесты `node:test`: round-trip, CRC, усечённые/повреждённые файлы, лимиты,
   токен и allowlist локального API
@@ -240,7 +241,7 @@ openstv/
     src/paths.mjs  — allowlist путей с учётом символических ссылок
     src/instance.mjs — порт и токен запущенного экземпляра
     src/shell.mjs  — запуск процессов и диалогов без shell
-    src/sor.mjs    — парсер SR-4731 v1/v2
+    src/sor.mjs    — парсер SR-4731 v2 (Bellcore 2.0)
     src/writer.mjs — правка метаданных SOR, пересборка Map и CRC
     src/generator.mjs — генератор новых SOR v2 (виртуальный OTDR)
     src/protocol.mjs — HTML-протоколы ВОЛС-РД-4 / РД-6 / ПТЭ-8

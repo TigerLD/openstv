@@ -56,12 +56,14 @@ test("multi-trace DataPts is rejected on write", () => {
   assert.throws(() => readTraceData(buf), (e) => e instanceof SorError && /набора точек/.test(e.message));
 });
 
-test("writing a v1 (no Map) file is reported clearly", () => {
+test("a v1 file without Map is rejected with a clear message", () => {
   const v1 = Buffer.concat([
     Buffer.from("GenParams\0", "latin1"),
     Buffer.alloc(16),
   ]);
-  assert.throws(() => updateSor(v1, {}), (e) => e instanceof SorError && /Map/.test(e.message));
+  for (const fn of [() => parseSor(v1), () => updateSor(v1, {})]) {
+    assert.throws(fn, (e) => e instanceof SorError && /v1/.test(e.message) && /Map/.test(e.message));
+  }
 });
 
 test("a Map table that runs past its declared size is rejected", () => {
