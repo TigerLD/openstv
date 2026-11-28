@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parseSor, SorError } from "../exporter/src/sor.mjs";
 import { readTraceData, updateSor } from "../exporter/src/writer.mjs";
@@ -86,4 +87,24 @@ test("a Map table that runs past its declared size is rejected", () => {
     () => parseSor(buf),
     (e) => e instanceof SorError && /таблица блоков/.test(e.message)
   );
+});
+
+test("3000 corrupted files parse inside a 64 MB heap without hanging", () => {
+  const sorUrl = pathToFileURL(join(here, "..", "exporter", "src", "sor.mjs")).href;
+  const script = `
+    import { readFileSync } from "node:fs";
+    import { parseSor, SorError } from ${JSON.stringify(sorUrl)};
+    const base = readFileSync(${JSON.stringify(fixture)});
+    for (let i = 0; i < 3000; i++) {
+      const buf = Buffer.from(base);
+      for (let k = 0; k < 6; k++) buf[(i * 7919 + k * 104729) % buf.length] ^= 0xff;
+      try { parseSor(buf); } catch (e) { if (!(e instanceof SorError)) throw e; }
+    }
+  `;
+  const r = spawnSync(
+    process.execPath,
+    ["--max-old-space-size=64", "--input-type=module", "-e", script],
+    { encoding: "utf8", timeout: 30000 }
+  );
+  assert.equal(r.status, 0, r.stderr || r.stdout);
 });
