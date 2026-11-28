@@ -124,6 +124,28 @@ test("readTraceData reports the scale factor stored in the file", () => {
   assert.equal(parseSor(buf).checksum.match, true);
 });
 
+test("trace level reference is the instrument noise floor when set", () => {
+  const { version, entries } = split(original);
+  const copy = entries.map((e) => ({ name: e.name, version: e.version, body: Buffer.from(e.body) }));
+  const fxd = copy.find((e) => e.name === "FxdParams");
+  // Walk the v2 FxdParams body up to noiseFloorLevel.
+  let p = "FxdParams\0".length;
+  p += 4 + 2 + 2 + 4 + 4; // date, units, wavelength, offsets
+  const pwCount = fxd.body.readUInt16LE(p); p += 2 + pwCount * 2;
+  p += 4 + 4 + 4 + 2 + 4 + 2 + 4 + 4 + 4; // spacing..front panel offset
+  const oldRef = fxd.body.readUInt16LE(p);
+  const newRef = oldRef > 1000 ? oldRef - 1000 : oldRef + 1000;
+  fxd.body.writeUInt16LE(newRef, p);
+
+  const before = parseSor(original);
+  const after = parseSor(assemble(copy, version));
+  assert.equal(after.fxd.noiseFloorLevel, newRef);
+  assert.equal(after.data.ref, newRef);
+  assert.equal(after.checksum.match, true);
+  const delta = (newRef - oldRef) / after.data.countsPerDb;
+  assert.ok(Math.abs((after.data.points[10] - before.data.points[10]) - delta) < 1e-9);
+});
+
 function cstrEnd(buf, start) {
   let p = start;
   while (p < buf.length && buf[p] !== 0) p++;

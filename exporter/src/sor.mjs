@@ -113,7 +113,10 @@ function parseFxdParams(r, block, format) {
     f.traceType = r.bytes(2).toString("latin1");
     f.x1 = r.i32(); f.y1 = r.i32(); f.x2 = r.i32(); f.y2 = r.i32();
   }
-  // Two-way propagation: dz = c * dt / (2 * n)
+  // KeyEvents store one-way time of flight in 0.1 ns units. Distance is
+  // km = raw * 1e-4 * c / n (no factor 2); see notes/05-sor-format.md.
+  // Confirmed indirectly on real traces (events stay inside the window);
+  // an exact check needs a coil of known length.
   if (!(f.indexOfRefraction > 0)) throw new SorError("FxdParams: некорректный показатель преломления");
   if (!(f.sampleSpacingUs > 0)) throw new SorError("FxdParams: некорректный шаг дискретизации");
   if (!(f.numDataPoints > 0)) throw new SorError("FxdParams: нулевое число точек");

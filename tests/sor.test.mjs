@@ -54,3 +54,17 @@ for (const { name, path } of fixtures) {
     assert.equal(parseSor(fixed).checksum?.match, true);
   });
 }
+
+test("event distance uses one-way time of flight (no factor 2)", () => {
+  const buf = readFileSync(fixtures[0].path);
+  const sor = parseSor(buf);
+  const c = 0.299792458;
+  const ev = sor.events.events[1];
+  const rawEv = readTraceEvents(buf).events[1];
+  assert.ok(ev && rawEv, "fixture must have a second event");
+  const expected = rawEv.distanceRaw * (1e-4 * c / sor.fxd.indexOfRefraction) * 1000;
+  assert.ok(Math.abs(ev.distanceM - expected) < 1e-6);
+  assert.ok(ev.distanceM > 0 && ev.distanceM < sor.fxd.rangeM);
+  // A factor of two would move the event by hundreds of metres.
+  assert.ok(Math.abs(ev.distanceM - expected / 2) > 1);
+});
