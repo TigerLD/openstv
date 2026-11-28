@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { SorError } from "../exporter/src/errors.mjs";
+import { decodeEventType } from "../exporter/src/sor.mjs";
 import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, updateEvent } from "../exporter/src/events.mjs";
 
 const toRaw = (m) => Math.round(m / 0.1);
@@ -89,4 +90,10 @@ test("refreshSummary keeps instrument totals and only clips the loss window", ()
   assert.equal(clipped.summary.lossEndRaw, 990);
   assert.equal(clipped.summary.lossStartRaw, 50);
   assert.equal(clipped.summary.totalLossDb, 2500);
+});
+
+test("event type codes: FFFF means no threshold, unknown stays raw", () => {
+  assert.equal(decodeEventType("1FFFFFLS"), "Отражение");
+  assert.match(decodeEventType("100010LS"), /порог 0010/);
+  assert.equal(decodeEventType("garbage!"), "garbage!");
 });

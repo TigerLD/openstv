@@ -177,7 +177,7 @@ function parseKeyEvents(r, block, fxd, format) {
   return { count: n, events, summary };
 }
 
-function decodeEventType(raw) {
+export function decodeEventType(raw) {
   const m = /^(.)(.)([0-9A-Fa-f]{4})L([SE])$/.exec(raw);
   if (!m) return raw;
   const [, subtype, method, code, dir] = m;
