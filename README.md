@@ -6,6 +6,11 @@
 SOR/Bellcore для Windows. Читает открытый формат SOR, не требует установки
 и работает без интернета.
 
+OpenSTV — независимый проект. Он не связан с SORTraceViewer и не содержит
+его код, ресурсы, тексты или иконки. Формат SOR реализован по публичному
+описанию Telcordia SR-4731 и файлам, предоставленным пользователем.
+Сторонние компоненты и их лицензии: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ## Скачать
 
 Готовые файлы — в разделе [Releases](https://github.com/TigerLD/openstv/releases/latest):
