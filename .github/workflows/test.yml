@@ -20,6 +20,7 @@ jobs:
           cache: npm
           cache-dependency-path: exporter/package-lock.json
       - run: npm ci --prefix exporter --ignore-scripts --no-audit --no-fund
+      - run: npm audit --prefix exporter --omit=dev --audit-level=high
       - run: node tests/make-fixtures.mjs
       - run: npm test
 
