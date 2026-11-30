@@ -1,6 +1,7 @@
 // Excel export (xlsx) for one or many OTDR traces.
 import ExcelJS from "exceljs";
 import { renderTracePng } from "./chartpng.mjs";
+import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
 
 const THIN = { style: "thin", color: { argb: "FF9E9E9E" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
@@ -203,31 +204,17 @@ export async function writeWorkbook(path, models, opts) {
   return path;
 }
 
-// Loss between two events (by event number) including fibre attenuation of
-// every span in between. Mirrors the extended report for GPON sections.
-function spanLossDb(model, aNumber, bNumber) {
-  const evs = model.events.slice().sort((a, b) => a.distanceM - b.distanceM);
-  let total = 0;
-  for (let i = 0; i < evs.length; i++) {
-    const e = evs[i];
-    if (e.number <= aNumber || e.number > bNumber) continue;
-    const prev = i > 0 ? evs[i - 1] : null;
-    const lenKm = prev ? Math.max(0, e.distanceM - prev.distanceM) / 1000 : e.distanceM / 1000;
-    total += e.spliceLossDb + e.slopeDbPerKm * lenKm;
-  }
-  return total;
-}
-
-function findEvent(model, number) {
-  return model.events.find((e) => e.number === number) ?? null;
-}
-
+// Loss between two events selected by number, type, distance or range,
+// including fibre attenuation of every span in between. Mirrors the extended
+// report for GPON sections.
 export async function writeSpanReport(path, models, { eventA = 1, eventB = 2 } = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = "OpenSTV";
   wb.created = new Date();
   const ws = wb.addWorksheet("Участок A-B");
-  const title = ws.addRow([`Потери на участке: событие ${eventA} → событие ${eventB}`]);
+  const title = ws.addRow([
+    `Потери на участке: ${eventConditionLabel(eventA)} → ${eventConditionLabel(eventB)}`,
+  ]);
   title.font = TITLE_FONT;
   ws.mergeCells(title.number, 1, title.number, 10);
   ws.addRow([]);
@@ -243,11 +230,12 @@ export async function writeSpanReport(path, models, { eventA = 1, eventB = 2 } =
   ];
 
   for (const m of models) {
-    const a = findEvent(m, eventA);
-    const b = findEvent(m, eventB);
+    const a = findEventByCondition(m.events, eventA);
+    const b = findEventByCondition(m.events, eventB);
     if (!a || !b || b.distanceM <= a.distanceM) continue;
     const lenKm = (b.distanceM - a.distanceM) / 1000;
-    const loss = spanLossDb(m, a.number, b.number);
+    const loss = spanLossDb(m, a, b);
+    if (loss == null) continue;
     const row = ws.addRow([
       m.file,
       fmtDate(m.date),

@@ -834,8 +834,8 @@ async function handle(req, res, opts = {}) {
     const entries = loadEntries(files);
     const models = entries.filter((e) => e.model).map((e) => e.model);
     if (models.length === 0) return sendJson(res, 400, { error: "не удалось прочитать ни одной трассы" });
-    const eventA = Math.max(1, Number(body.eventA) || 1);
-    const eventB = Math.max(eventA + 1, Number(body.eventB) || 2);
+    const eventA = body.eventA ?? 1;
+    const eventB = body.eventB ?? 2;
     const out = String(body.out ?? "").trim() ||
       join(resolve(files[0] ?? ".").replace(/[\\/][^\\/]+$/, ""), "span_report.xlsx");
     if (!isAllowed(opts.allowed, dirname(resolve(out)))) return denyPath(res);

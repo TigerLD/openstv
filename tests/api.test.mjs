@@ -153,6 +153,20 @@ test("protocol, span report and exports are produced through the API", async (t)
   assert.equal(xlsx.subarray(0, 2).toString("latin1"), "PK");
   assert.ok(xlsx.length > 1000);
 
+  // The same span can be selected by distance instead of event number.
+  const spanByDistancePath = join(dir, "span-by-distance.xlsx");
+  const spanByDistance = await post("/api/span", {
+    files: [source],
+    out: spanByDistancePath,
+    eventA: { distanceM: 0, toleranceM: 5 },
+    eventB: { distanceM: 500.008, toleranceM: 5 },
+  });
+  assert.equal(spanByDistance.status, 200);
+  const byDistance = await spanByDistance.json();
+  assert.equal(byDistance.eventA.distanceM, 0);
+  assert.equal(byDistance.eventB.distanceM, 500.008);
+  assert.ok(readFileSync(spanByDistancePath).length > 1000);
+
   const csvPath = join(dir, "events.csv");
   const csv = await post("/api/export", { files: [source], type: "csv", out: csvPath });
   assert.equal(csv.status, 200);

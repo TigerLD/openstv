@@ -361,8 +361,12 @@ export const PAGE = `<!doctype html>
 
       <h3>Участок A→B (GPON)</h3>
       <div class="row">
-        <span class="lbl">событие A</span><input id="spanA" type="number" min="1" value="1" style="width:70px">
-        <span class="lbl">событие B</span><input id="spanB" type="number" min="2" value="2" style="width:70px">
+        <span class="lbl">A №</span><input id="spanA" type="number" min="1" value="1" style="width:60px">
+        <span class="lbl">или км</span><input id="spanADist" type="number" step="0.001" style="width:78px">
+        <span class="lbl">B №</span><input id="spanB" type="number" min="2" value="2" style="width:60px">
+        <span class="lbl">или км</span><input id="spanBDist" type="number" step="0.001" style="width:78px">
+      </div>
+      <div class="row">
         <input id="spanOut" placeholder="span_report.xlsx">
         <button class="ghost" data-pick="spanOut">…</button>
       </div>
@@ -1345,6 +1349,12 @@ async function doTransform() {
   }
 }
 
+function spanCondition(numberId, distanceId) {
+  var km = parseFloat(String($(distanceId).value).replace(",", "."));
+  if (isFinite(km) && km >= 0) return { distanceM: km * 1000, toleranceM: 10 };
+  return Number($(numberId).value) || 1;
+}
+
 async function doSpan() {
   var files = selectedFiles();
   if (!files.length) { log("Ничего не выбрано", "err"); return; }
@@ -1353,10 +1363,10 @@ async function doSpan() {
     var j = await api("/api/span", {
       files: files,
       out: $("#spanOut").value.trim(),
-      eventA: Number($("#spanA").value) || 1,
-      eventB: Number($("#spanB").value) || 2
+      eventA: spanCondition("#spanA", "#spanADist"),
+      eventB: spanCondition("#spanB", "#spanBDist")
     });
-    log("Отчёт по участку: " + j.out + " · трасс " + j.traces + " · события " + j.eventA + "→" + j.eventB, "ok");
+    log("Отчёт по участку: " + j.out + " · трасс " + j.traces, "ok");
   } catch (e) {
     log(e.message, "err");
   } finally {
