@@ -54,14 +54,29 @@ function cksumIndex(blocks) {
   return idx.length ? idx[0] : -1;
 }
 
-function patchFxd(data, { timestamp, ior }) {
-  if (timestamp === undefined && ior === undefined) return null;
+function patchFxd(data, { timestamp, ior, pulseNs, averagingTimeS }) {
+  if (
+    timestamp === undefined &&
+    ior === undefined &&
+    pulseNs === undefined &&
+    averagingTimeS === undefined
+  ) {
+    return null;
+  }
   const d = Buffer.from(data);
   if (timestamp !== undefined) d.writeUInt32LE(timestamp >>> 0, 0);
-  if (ior !== undefined) {
-    const pwCount = d.readUInt16LE(16);
-    let off = 18 + pwCount * 2 + 4 + 4; // sample spacing + num points
-    d.writeUInt32LE(Math.round(ior * 1e5) >>> 0, off);
+  const pwCount = d.readUInt16LE(16);
+  const pwOff = 18;
+  const nOff = pwOff + pwCount * 2 + 4; // sample spacing + num points
+  if (ior !== undefined) d.writeUInt32LE(Math.round(ior * 1e5) >>> 0, nOff + 4);
+  if (pulseNs !== undefined && pwCount > 0) {
+    d.writeUInt16LE(Math.round(pulseNs) & 0xffff, pwOff);
+  }
+  if (averagingTimeS !== undefined) {
+    const avgOff = nOff + 14;
+    if (avgOff + 2 <= d.length) {
+      d.writeUInt16LE(Math.round(averagingTimeS * 10) & 0xffff, avgOff);
+    }
   }
   return d;
 }

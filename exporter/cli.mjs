@@ -56,8 +56,12 @@ const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обра
   --location-b <STR>     конец трассы (B)
   --comment <STR>        комментарий
   --ior <N>              показатель преломления, например 1.4680
+  --pulse <нс>           длительность импульса
+  --averaging <с>        время накопления
   --name-template <T>    шаблон имени файла: {cable} {fiber} {index} {index3}
-                         {name} {ext} {date}. Пример: "{cable}_{fiber}.sor"
+                         {name} {ext} {extUpper} {EXT} {date}.
+                         {ext} — «sor», {extUpper} — «SOR», {EXT} — «.SOR».
+                         Пример: "{cable}_{fiber}.sor"
   --dry-run              только показать, что будет сделано
   --quiet                не печатать список файлов
 
@@ -136,6 +140,8 @@ async function cmdTransform(files, flags) {
     locationB: flags["location-b"],
     comment: flags.comment,
     ior: flags.ior,
+    pulseNs: flags.pulse,
+    averagingTimeS: flags.averaging,
     template: flags["name-template"],
     dryRun,
     onProgress: (_i, _total, item) => {

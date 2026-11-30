@@ -3,7 +3,7 @@
 // exercised together with the writers.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,6 +109,8 @@ test("batch transform applies fields, numbering and the name template", async (t
     outDir,
     fiberStart: 7,
     cable: "NEW-CABLE",
+    pulseNs: 20,
+    averagingTimeS: 5,
     template: "{fiber}_{name}.{ext}",
   });
   assert.equal(res.status, 200);
@@ -119,7 +121,19 @@ test("batch transform applies fields, numbering and the name template", async (t
   const parsed = parseSor(readFileSync(join(outDir, "7_trace.sor")));
   assert.equal(parsed.gen.fiberId, "7");
   assert.equal(parsed.gen.cableId, "NEW-CABLE");
+  assert.equal(parsed.fxd.pulseWidths[0], 20);
+  assert.equal(parsed.fxd.averagingTimeS, 5);
   assert.equal(parsed.checksum.match, true);
+
+  // {EXT} keeps the extension upper-case, as some tools expect .SOR.
+  const upperDir = join(dir, "upper");
+  const upper = await post("/api/transform", {
+    files: [source],
+    outDir: upperDir,
+    template: "{fiber}{EXT}",
+  });
+  assert.equal(upper.status, 200);
+  assert.ok(existsSync(join(upperDir, "1.SOR")));
 });
 
 test("bidirectional comparison pairs the loss of both directions", async (t) => {

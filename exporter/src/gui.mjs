@@ -415,6 +415,8 @@ async function handle(req, res, opts = {}) {
       locationB: body.locationB,
       comment: body.comment,
       ior: body.ior,
+      pulseNs: body.pulseNs,
+      averagingTimeS: body.averagingTimeS,
       template: body.template,
       dryRun: !!body.dryRun,
     });

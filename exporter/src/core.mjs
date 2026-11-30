@@ -109,7 +109,7 @@ export function parseDateArg(value) {
 }
 
 export function applyTemplate(tpl, vars) {
-  return String(tpl).replace(/\{(cable|fiber|index|index3|name|ext|date)\}/g, (_, k) => String(vars[k] ?? ""));
+  return String(tpl).replace(/\{(cable|fiber|index|index3|name|ext|extUpper|EXT|date)\}/g, (_, k) => String(vars[k] ?? ""));
 }
 
 // New traces are never allowed to replace an existing file: the operator
@@ -160,6 +160,8 @@ export function transformFiles(files, opts) {
     locationB,
     comment,
     ior,
+    pulseNs,
+    averagingTimeS,
     template,
     dryRun = false,
     onProgress,
@@ -197,6 +199,16 @@ export function transformFiles(files, opts) {
         if (!(n > 1 && n < 2)) throw new Error("показатель преломления должен быть в диапазоне 1..2");
         edits.ior = n;
       }
+      if (pulseNs !== undefined && pulseNs !== "") {
+        const n = Number(pulseNs);
+        if (!(n > 0 && n <= 100000)) throw new Error("длительность импульса должна быть больше 0 нс");
+        edits.pulseNs = n;
+      }
+      if (averagingTimeS !== undefined && averagingTimeS !== "") {
+        const n = Number(averagingTimeS);
+        if (!(n > 0 && n <= 86400)) throw new Error("время накопления должно быть больше 0 с");
+        edits.averagingTimeS = n;
+      }
       if (dateTs !== undefined) edits.timestamp = dateTs;
       else if (shiftDays !== undefined && shiftDays !== "") {
         const days = Number(shiftDays);
@@ -219,6 +231,8 @@ export function transformFiles(files, opts) {
         index3: String(index + 1).padStart(3, "0"),
         name: srcName,
         ext: ext.replace(/^\./, ""),
+        extUpper: ext.replace(/^\./, "").toUpperCase(),
+        EXT: ext.toUpperCase(),
         date: new Date((edits.timestamp ?? meta.timestamp ?? 0) * 1000).toISOString().slice(0, 10),
       };
       const outName = sanitizeFileName(template ? applyTemplate(template, vars) : `${srcName}${ext}`);

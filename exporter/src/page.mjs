@@ -1333,7 +1333,8 @@ async function doTransform() {
     files: files, outDir: outDir, dryRun: $("#dry").checked,
     date: v("date"), shiftDays: v("shiftDays"), fiberStart: v("fiberStart"),
     cable: v("cable"), operator: v("operator"), locationA: v("locationA"),
-    locationB: v("locationB"), comment: v("comment"), ior: v("ior"), template: v("template")
+    locationB: v("locationB"), comment: v("comment"), ior: v("ior"), template: v("template"),
+    pulseNs: v("mPulse"), averagingTimeS: v("mAveraging")
   };
   busy(true);
   log((body.dryRun ? "Планирую" : "Обрабатываю") + ": " + files.length + " трасс …");

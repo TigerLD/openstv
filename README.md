@@ -195,9 +195,11 @@ $exe = "C:\OpenSTV\exporter\dist\OpenSTV-cli.exe"
 
 Параметры `transform`: `--date`, `--shift-days`, `--fiber-start`, `--fiber-id`,
 `--cable`, `--operator`, `--location-a`, `--location-b`, `--comment`, `--ior`,
-`--name-template`, `--dry-run`, `--quiet`. Запись идёт только для SOR v2
-(Bellcore 2.0), CRC пересчитывается автоматически; файл, совпадающий с
-исходным путём, не перезаписывается.
+`--pulse`, `--averaging`, `--name-template`, `--dry-run`, `--quiet`.
+В шаблоне имени доступны `{cable}`, `{fiber}`, `{index}`, `{index3}`, `{name}`,
+`{ext}` (`sor`), `{extUpper}` (`SOR`), `{EXT}` (`.SOR`), `{date}`.
+Запись идёт только для SOR v2 (Bellcore 2.0), CRC пересчитывается
+автоматически; файл, совпадающий с исходным путём, не перезаписывается.
 
 Если Windows показывает SmartScreen для неподписанного exe: «Подробнее» →
 «Выполнить в любом случае».
