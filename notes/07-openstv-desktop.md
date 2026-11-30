@@ -111,8 +111,8 @@ Stub портативного target делает `RMDir /r $INSTDIR` **и пе�
 ## Сборка
 
 ```powershell
-cd C:\OpenSTV\desktop
-$env:PATH="C:\node;$env:PATH"
+cd <папка репозитория>\desktop
+$env:PATH="<папка Node>;$env:PATH"
 
 node build.mjs              # только бандл: app/main.cjs
 node build.mjs --package    # win-unpacked + dist/OpenSTV.exe
@@ -125,13 +125,15 @@ node build.mjs --package    # win-unpacked + dist/OpenSTV.exe
    одного `app/main.cjs` (~2,5 МБ), а `require("electron")` остаётся внешним;
 2. `electron-builder --win dir` — `build/out/win-unpacked` (обычная сборка
    Electron, без установщика);
-3. `makensis` из кэша electron-builder
-   (`.cache/builder/nsis-3.0.4.1/*/Bin/makensis.exe`) с параметрами
+3. `makensis` — берётся из `NSIS` (если задан), затем из кэша
+   electron-builder (`.cache/builder/nsis-3.0.4.1/*/Bin/makensis.exe`),
+   затем из `PATH`, затем из стандартной папки NSIS; параметры
    `/DOUTFILE`, `/DSOURCEDIR`, `/DICON`, `/DAPPVERSION` — `dist/OpenSTV.exe`.
 
 Иконка — `app/icon.ico` (256×256 PNG внутри ICO), генерируется
-`tools/make-icon.ps1`. NSIS не устанавливается в систему: используется копия
-из кэша, которую electron-builder скачивает при первой упаковке.
+`tools/make-icon.ps1`. NSIS не требуется устанавливать в систему: обычно
+используется копия из кэша, которую electron-builder скачивает при первой
+упаковке.
 
 ## Отличия от SEA-варианта
 

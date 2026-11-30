@@ -11,7 +11,7 @@
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 const here = import.meta.dirname;
 const packageMode = process.argv.includes("--package");
@@ -33,6 +33,15 @@ function run(command, args, options = {}) {
     console.error(`  ${command} exited with code ${result.status}`);
     process.exit(result.status ?? 1);
   }
+}
+
+function findInPath(name) {
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    const full = join(dir, name);
+    if (existsSync(full)) return full;
+  }
+  return null;
 }
 
 // NSIS is not shipped here: electron-builder downloads it into its cache.
@@ -104,14 +113,15 @@ if (!existsSync(join(appOutDir, "OpenSTV.exe"))) {
 
 console.log("[3/3] building dist/OpenSTV.exe (NSIS launcher)");
 const makensis =
+  process.env.NSIS ??
   findMakensis(join(here, ".cache", "builder", "nsis-3.0.4.1")) ??
+  findInPath("makensis.exe") ??
   (existsSync("C:\\Program Files (x86)\\NSIS\\makensis.exe")
     ? "C:\\Program Files (x86)\\NSIS\\makensis.exe"
     : null);
 if (!makensis) {
   console.error("makensis.exe not found.");
-  console.error("It normally comes with electron-builder's cache (.cache/builder/nsis-3.0.4.1).");
-  console.error("Install NSIS or run any electron-builder NSIS target once to download it.");
+  console.error("Set NSIS=<path to makensis.exe>, install NSIS, or run any electron-builder NSIS target once to download it.");
   process.exit(1);
 }
 

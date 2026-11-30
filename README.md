@@ -107,7 +107,7 @@ OTDR-трасс: Excel-отчёты по одной или всем трасса
 ### Оконное приложение (Electron)
 
 ```powershell
-& "C:\OpenSTV\desktop\dist\OpenSTV.exe"
+& "<папка репозитория>\desktop\dist\OpenSTV.exe"
 ```
 
 Двойной щелчок открывает собственное окно программы: своя иконка в панели
@@ -178,7 +178,7 @@ OTDR-трасс: Excel-отчёты по одной или всем трасса
 ### Командная строка
 
 ```powershell
-$exe = "C:\OpenSTV\exporter\dist\OpenSTV-cli.exe"
+$exe = "<папка репозитория>\exporter\dist\OpenSTV-cli.exe"
 
 & $exe --help
 & $exe version
@@ -207,20 +207,22 @@ $exe = "C:\OpenSTV\exporter\dist\OpenSTV-cli.exe"
 ## Сборка оконного приложения
 
 ```powershell
-cd C:\OpenSTV\desktop
-$env:PATH = "C:\node;$env:PATH"
+cd <папка репозитория>\desktop
+$env:PATH = "<папка Node>;$env:PATH"
 
-& C:\node\npm.cmd install   # electron, electron-builder, esbuild
-& C:\node\node.exe .\build.mjs              # бандл app/main.cjs
-& C:\node\node.exe .\build.mjs --package    # + dist\OpenSTV.exe
+& <папка Node>\npm.cmd install   # electron, electron-builder, esbuild
+& <папка Node>\node.exe .\build.mjs              # бандл app/main.cjs
+& <папка Node>\node.exe .\build.mjs --package    # + dist\OpenSTV.exe
 ```
 
 `build.mjs` делает три шага: esbuild-бандл main-процесса
 (`external: ["electron"]`), `electron-builder --win dir` в
-`build/out/win-unpacked`, затем `makensis` (из кэша electron-builder) со
-скриптом `launcher/openstv.nsi` — на выходе один `dist/OpenSTV.exe` (~106 МБ),
+`build/out/win-unpacked`, затем `makensis` со скриптом
+`launcher/openstv.nsi` — на выходе один `dist/OpenSTV.exe` (~106 МБ),
 который при первом запуске распаковывает приложение в
-`%LOCALAPPDATA%\OpenSTV\<версия>`.
+`%LOCALAPPDATA%\OpenSTV\<версия>`. `makensis` ищется в переменной `NSIS`,
+затем в кэше electron-builder, затем в `PATH` и стандартной папке NSIS;
+пути к Node и репозиторию в скриптах сборки не зашиты.
 
 Иконка — `app/icon.ico`, генерируется `tools/make-icon.ps1`.
 Подробности: `notes/07-openstv-desktop.md`.
@@ -228,10 +230,10 @@ $env:PATH = "C:\node;$env:PATH"
 ## Сборка OpenSTV.exe (SEA)
 
 ```powershell
-cd C:\OpenSTV\exporter
-$env:PATH = "C:\node;$env:PATH"   # чтобы npm видел node
-& C:\node\npm.cmd install          # exceljs, esbuild, postject
-& C:\node\node.exe .\build.mjs     # -> dist\OpenSTV.exe
+cd <папка репозитория>\exporter
+$env:PATH = "<папка Node>;$env:PATH"   # чтобы npm видел node
+& <папка Node>\npm.cmd install          # exceljs, esbuild, postject
+& <папка Node>\node.exe .\build.mjs     # -> dist\OpenSTV.exe
 ```
 
 `build.mjs` делает четыре шага: esbuild-бандл `cli.mjs` в CommonJS,
@@ -303,6 +305,7 @@ node .\build.mjs --package  # + dist\OpenSTV.exe
 - `notes/07-openstv-desktop.md` — оконное приложение на Electron: архитектура и сборка.
 - `notes/08-feature-gaps.md` — возможности OpenSTV и что ещё можно добавить.
 - `notes/09-tst-format.md` — разбор формата Fluke `.tst` и вывод по образцу.
+- `notes/10-build-size.md` — сравнение вариантов сборки по размеру (Electron, SEA, Tauri, WebView2).
 
 ## Лицензия
 

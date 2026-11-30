@@ -31,10 +31,10 @@
 копирование и правка заголовка обёрнуты в `retry()`.
 
 ```powershell
-cd C:\OpenSTV\exporter
-$env:PATH = "C:\node;$env:PATH"
-& C:\node\npm.cmd install --no-audit --no-fund
-& C:\node\node.exe .\build.mjs
+cd <папка репозитория>\exporter
+$env:PATH = "<папка Node>;$env:PATH"
+& <папка Node>\npm.cmd install --no-audit --no-fund
+& <папка Node>\node.exe .\build.mjs
 ```
 
 Предупреждения при сборке:
