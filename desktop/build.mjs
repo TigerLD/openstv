@@ -10,7 +10,7 @@
 // because it deletes the unpacked files on every launch (see notes/07).
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 const here = import.meta.dirname;
@@ -79,6 +79,10 @@ await build({
   legalComments: "none",
   logLevel: "warning",
 });
+
+// The preload script is plain CommonJS and stays readable: it is copied as is
+// so the sandboxed renderer can ask Electron for dropped file paths.
+copyFileSync(join(here, "src", "preload.cjs"), join(here, "app", "preload.cjs"));
 
 if (!existsSync(icon)) {
   console.warn("      icon.ico missing: the window will use the default Electron icon");

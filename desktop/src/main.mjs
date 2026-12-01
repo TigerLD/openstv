@@ -54,6 +54,7 @@ function createWindow(url) {
       sandbox: true,
       spellcheck: false,
       devTools: false,
+      preload: join(__dirname, "preload.cjs"),
     },
   });
 

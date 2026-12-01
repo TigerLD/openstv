@@ -50,6 +50,18 @@ test("sheet names are unique, valid and not the reserved History", async () => {
   assert.notEqual(name.toLowerCase(), "history");
 });
 
+test("a multi-trace workbook has one shared event summary sheet", async () => {
+  const a = { ...model, file: "a.sor" };
+  const b = { ...model, file: "b.sor" };
+  const wb = await buildWorkbook([a, b]);
+  const ws = wb.getWorksheet("События");
+  assert.ok(ws, "the events sheet is present");
+  assert.equal(ws.getRow(1).getCell(1).value, "Файл");
+  assert.equal(ws.rowCount - 1, model.events.length * 2);
+  assert.equal(ws.getRow(2).getCell(1).value, "a.sor");
+  assert.equal(ws.getRow(2).getCell(5).value, model.events[0].number);
+});
+
 test("Excel total is marked as instrument when the file stores it", async () => {
   const instrumented = {
     ...model,

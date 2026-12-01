@@ -62,6 +62,32 @@ test("measurement parameters are written into the trace", async (t) => {
   assert.match(second.errors[0].error, /уже существует/);
 });
 
+test("a dropped folder is expanded like a folder scan", async (t) => {
+  const { dir, post } = await setup(t);
+  copyFileSync(join(dir, "trace.sor"), join(dir, "trace-reverse.sor"));
+  const res = await post("/api/scan", { files: [dir] });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  assert.equal(payload.total, 2);
+  assert.equal(payload.foundTotal, 2);
+});
+
+test("the reverse trace is found automatically by cable, fibre and length", async (t) => {
+  const { dir, source, post } = await setup(t);
+  const reverse = join(dir, "trace-reverse.sor");
+  copyFileSync(source, reverse);
+  const res = await post("/api/bidir", { file: source });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  assert.equal(payload.pickedBy, "auto");
+  assert.equal(payload.back.path, reverse);
+  assert.ok(payload.candidate.reasons.includes("то же волокно"));
+
+  const manual = await post("/api/bidir", { file: source, backFile: reverse });
+  assert.equal(manual.status, 200);
+  assert.equal((await manual.json()).pickedBy, "manual");
+});
+
 test("denoise changes only the selected span and keeps the CRC", async (t) => {
   const { dir, source, post } = await setup(t);
   const before = parseSor(readFileSync(source));

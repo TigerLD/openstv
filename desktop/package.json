@@ -25,6 +25,7 @@
     },
     "files": [
       "app/main.cjs",
+      "app/preload.cjs",
       "app/icon.ico",
       "package.json"
     ],

@@ -106,6 +106,8 @@ export const PAGE = `<!doctype html>
   #log .ok { color:var(--ok); } #log .warn { color:var(--warn); } #log .err { color:var(--err); }
   body.busy { cursor:progress; }
   .hint { color:var(--muted); font-size:8pt; }
+  #dropHint { position:fixed; inset:0; z-index:200; display:flex; align-items:center; justify-content:center; background:rgba(10,100,173,.12); border:3px dashed var(--accent); pointer-events:none; }
+  #dropHint div { background:#fff; border:1px solid var(--accent); padding:14px 22px; font-size:11pt; color:var(--accent); box-shadow:0 3px 14px rgba(0,0,0,.18); }
   /* ---- print ---- */
   #printArea { display:none; }
   @media print {
@@ -296,6 +298,7 @@ export const PAGE = `<!doctype html>
         <button id="vCrop">Обрезать по A/B</button>
         <button id="vSmooth">Шумоподавить A/B</button>
         <button id="vBiDir">Двунаправленный режим</button>
+        <button id="vBiDirAuto">Автоподбор обратной</button>
         <button id="vVisual">Правка графика</button>
         <button id="vApplyVisual" disabled>Сохранить правку</button>
       </div>
@@ -438,6 +441,7 @@ export const PAGE = `<!doctype html>
 </div>
 
 <div id="printArea"></div>
+<div id="dropHint" hidden><div>Отпустите файлы или папку с трассами</div></div>
 <script nonce="__NONCE__">
 var rows = [], selected = new Set();
 var TOKEN = new URLSearchParams(location.search).get("token") || "";
@@ -1070,17 +1074,36 @@ function renderBiDir(j) {
   $("#lgBack").hidden = false;
 }
 
+function applyBiDir(j) {
+  view.back = j.back;
+  renderChart();
+  renderBiDir(j);
+  var why = j.candidate && j.candidate.reasons && j.candidate.reasons.length
+    ? " · " + j.candidate.reasons.join(", ")
+    : "";
+  log((j.pickedBy === "auto" ? "Обратная подобрана: " : "Двунаправленный режим: ") +
+    j.front.name + " ↔ " + j.back.name + why, "ok");
+}
+
 $("#vBiDir").addEventListener("click", async function () {
   if (!view) return;
   try {
     var picked = await api("/api/browse", { kind: "open", title: "Выберите обратную трассу", default: view.path });
     if (!picked.path) return;
     busy(true);
-    var j = await api("/api/bidir", { file: view.path, backFile: picked.path });
-    view.back = j.back;
-    renderChart();
-    renderBiDir(j);
-    log("Двунаправленный режим: " + j.front.name + " ↔ " + j.back.name, "ok");
+    applyBiDir(await api("/api/bidir", { file: view.path, backFile: picked.path }));
+  } catch (e) {
+    log(e.message, "err");
+  } finally {
+    busy(false);
+  }
+});
+
+$("#vBiDirAuto").addEventListener("click", async function () {
+  if (!view) return;
+  busy(true);
+  try {
+    applyBiDir(await api("/api/bidir", { file: view.path }));
   } catch (e) {
     log(e.message, "err");
   } finally {
@@ -1294,6 +1317,54 @@ async function scanFiles(paths) {
   if (paths.length === 1) $("#dir").value = paths[0];
   await scan();
 }
+
+// Drag and drop: Electron gives real paths through the preload bridge. In a
+// plain browser the File object has no path, so the drop is reported, not
+// guessed.
+function draggedPaths(dt) {
+  var bridge = window.openstvDesktop;
+  if (!bridge || typeof bridge.pathForFile !== "function" || !dt || !dt.files) return [];
+  var out = [];
+  for (var i = 0; i < dt.files.length; i++) {
+    var path = bridge.pathForFile(dt.files[i]);
+    if (path) out.push(path);
+  }
+  return out;
+}
+
+function dragHasFiles(e) {
+  var dt = e.dataTransfer;
+  if (!dt) return false;
+  if (dt.files && dt.files.length) return true;
+  if (!dt.types) return false;
+  return Array.prototype.indexOf.call(dt.types, "Files") >= 0;
+}
+
+window.addEventListener("dragenter", function (e) {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  $("#dropHint").hidden = false;
+});
+window.addEventListener("dragover", function (e) {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+});
+window.addEventListener("dragleave", function (e) {
+  if (!dragHasFiles(e) || e.relatedTarget) return;
+  $("#dropHint").hidden = true;
+});
+window.addEventListener("drop", async function (e) {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  $("#dropHint").hidden = true;
+  var paths = draggedPaths(e.dataTransfer);
+  if (!paths.length) {
+    log("Перетаскивание файлов работает в оконной версии OpenSTV: браузер не отдаёт путь к файлу", "warn");
+    return;
+  }
+  await scanFiles(paths);
+});
 
 async function doExport(type) {
   var files = selectedFiles();

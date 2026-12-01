@@ -102,8 +102,7 @@ function addEvents(ws, model) {
   }
 }
 
-function addTraceSheet(wb, model, sheetName) {
-  const ws = wb.addWorksheet(sheetName ?? safeSheetName(model.file));
+function addTraceSheet(wb, model, sheetName) {  const ws = wb.addWorksheet(sheetName ?? safeSheetName(model.file));
   ws.columns = [
     { width: 32 },
     { width: 42 },
@@ -135,6 +134,45 @@ function addTraceSheet(wb, model, sheetName) {
       ext: { width: 820, height: 292 },
     });
   }
+  return ws;
+}
+
+// One row per event across every trace: useful for sorting and filtering
+// splices, connectors and reflective events on a whole cable.
+function addEventSummarySheet(wb, models) {
+  const ws = wb.addWorksheet("События");
+  const header = ws.addRow([
+    "Файл", "Дата", "Кабель", "Волокно", "№", "Тип",
+    "Дистанция, км", "Потери, дБ", "Отражение, дБ", "Затухание, дБ/км", "Комментарий",
+  ]);
+  styleHeader(header);
+  ws.columns = [
+    { width: 34 }, { width: 20 }, { width: 14 }, { width: 10 }, { width: 6 },
+    { width: 22 }, { width: 16 }, { width: 14 }, { width: 16 }, { width: 18 }, { width: 32 },
+  ];
+  for (const m of models) {
+    for (const e of m.events) {
+      const row = ws.addRow([
+        m.file,
+        fmtDate(m.date),
+        m.gen.cableId,
+        m.gen.fiberId,
+        e.number,
+        e.type,
+        +(e.distanceM / 1000).toFixed(6),
+        +e.spliceLossDb.toFixed(3),
+        +e.reflectionLossDb.toFixed(3),
+        +e.slopeDbPerKm.toFixed(3),
+        e.comment,
+      ]);
+      row.eachCell((cell, col) => {
+        cell.border = BORDER;
+        if (col >= 7 && col <= 10) cell.numFmt = "0.000";
+        cell.alignment = { vertical: "top", wrapText: col === 11 };
+      });
+    }
+  }
+  ws.views = [{ state: "frozen", ySplit: 1 }];
   return ws;
 }
 
@@ -189,9 +227,10 @@ export async function buildWorkbook(models, { summary = true } = {}) {
       row.eachCell((cell) => (cell.border = BORDER));
     }
     ws.views = [{ state: "frozen", ySplit: 1 }];
+    addEventSummarySheet(wb, models);
   }
 
-  const usedSheets = new Set(["сводка"]);
+  const usedSheets = new Set(["сводка", "события"]);
   for (const m of models) {
     addTraceSheet(wb, m, safeSheetName(m.file, usedSheets));
   }

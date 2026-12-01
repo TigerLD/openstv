@@ -21,6 +21,7 @@ import { parseSor } from "./sor.mjs";
 import { toModel } from "./model.mjs";
 import { readTraceData, readTraceEvents, rewriteSor, updateSor } from "./writer.mjs";
 import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, updateEvent } from "./events.mjs";
+import { rankBackCandidates } from "./bidir.mjs";
 import { allowPath, isAllowed } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
 import { PAGE } from "./page.mjs";
@@ -241,6 +242,21 @@ function tracePayload(rawFile) {
   };
 }
 
+// Minimal facts needed to recognise the same fibre measured from the other end.
+function bidirSummary(file) {
+  const sor = parseSor(readFileSync(file));
+  const model = toModel(sor, basename(file));
+  return {
+    path: resolve(file),
+    cableId: model.gen.cableId,
+    fiberId: model.gen.fiberId,
+    wavelengthNm: model.wavelengthNm,
+    rangeM: model.rangeM,
+    pulseNs: model.pulseNs,
+    timestamp: Math.round(model.date.getTime() / 1000),
+  };
+}
+
 async function handle(req, res, opts = {}) {
   const port = req.socket.localPort;
   const host = String(req.headers.host ?? "");
@@ -294,9 +310,17 @@ async function handle(req, res, opts = {}) {
     let files;
     let base;
     if (picked.length) {
-      files = picked;
-      files.forEach((f) => allowPath(opts.allowed, f));
-      base = dirname(files[0]);
+      picked.forEach((f) => allowPath(opts.allowed, f));
+      // A drop may contain folders as well as files: expand them the same way
+      // the folder scan does, otherwise a dropped directory is read as a file.
+      files = collect(picked, { recursive: body.recursive !== false });
+      let firstIsDir = false;
+      try {
+        firstIsDir = statSync(picked[0]).isDirectory();
+      } catch {
+        // a missing path is reported below as a parse error
+      }
+      base = picked.length === 1 && firstIsDir ? resolve(picked[0]) : dirname(picked[0]);
     } else {
       const dir = String(body.dir ?? "").trim();
       if (!dir) return sendJson(res, 400, { error: "не указана папка или файлы" });
@@ -443,11 +467,36 @@ async function handle(req, res, opts = {}) {
   if (req.method === "POST" && url.pathname === "/api/bidir") {
     const body = await readJson(req);
     const file = String(body.file ?? "").trim();
-    const backFile = String(body.backFile ?? "").trim();
-    if (!file || !backFile) return sendJson(res, 400, { error: "не указаны обе трассы" });
-    if (!isAllowed(opts.allowed, file) || !isAllowed(opts.allowed, backFile)) return denyPath(res);
+    let backFile = String(body.backFile ?? "").trim();
+    if (!file) return sendJson(res, 400, { error: "не указана прямая трасса" });
+    if (!isAllowed(opts.allowed, file)) return denyPath(res);
+    if (backFile && !isAllowed(opts.allowed, backFile)) return denyPath(res);
     try {
-      const front = tracePayload(file);
+      const frontFile = resolve(file);
+      let picked = null;
+      if (!backFile) {
+        const frontSummary = bidirSummary(frontFile);
+        const nearby = collect([dirname(frontFile)], { recursive: false }).slice(0, MAX_FILES);
+        const candidates = [];
+        for (const candidate of nearby) {
+          if (candidate === frontFile) continue;
+          try {
+            candidates.push(bidirSummary(candidate));
+          } catch {
+            // a broken file in the folder must not stop the search
+          }
+        }
+        const ranked = rankBackCandidates(frontSummary, candidates);
+        if (!ranked.length) {
+          return sendJson(res, 400, {
+            error: "обратная трасса не найдена: в папке нет файла с тем же кабелем, волокном и длиной",
+          });
+        }
+        picked = ranked[0];
+        backFile = picked.path;
+        if (!isAllowed(opts.allowed, backFile)) return denyPath(res);
+      }
+      const front = tracePayload(frontFile);
       const back = tracePayload(backFile);
       const totalM = Math.max(front.rangeM, back.rangeM);
       const tol = Math.max(5, totalM * 0.002);
@@ -482,7 +531,15 @@ async function handle(req, res, opts = {}) {
           comment: f.comment,
         };
       });
-      return sendJson(res, 200, { front, back, totalM, toleranceM: tol, pairs });
+      return sendJson(res, 200, {
+        front,
+        back,
+        totalM,
+        toleranceM: tol,
+        pairs,
+        pickedBy: picked ? "auto" : "manual",
+        candidate: picked ? { path: picked.path, score: picked.score, reasons: picked.reasons } : null,
+      });
     } catch (e) {
       return sendJson(res, e.status || 400, { error: e.message });
     }
