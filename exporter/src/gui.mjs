@@ -26,7 +26,7 @@ import { allowPath, isAllowed } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
 import { PAGE } from "./page.mjs";
 
-const VERSION = "1.3.3";
+const VERSION = "1.3.4";
 const SOL_KM_PER_US = 0.299792458;
 const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
 const MAX_FILES = 1000;

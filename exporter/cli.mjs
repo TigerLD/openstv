@@ -21,7 +21,7 @@ import {
 import { openBrowserUrl, startGui } from "./src/gui.mjs";
 import { instanceFiles } from "./src/instance.mjs";
 
-const VERSION = "1.3.3";
+const VERSION = "1.3.4";
 
 const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обработка OTDR-трасс (SOR/Bellcore)
 
