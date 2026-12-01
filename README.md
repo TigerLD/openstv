@@ -337,6 +337,13 @@ node .\build.mjs --package  # + dist\OpenSTV.exe
 - `notes/09-tst-format.md` — разбор формата Fluke `.tst` и вывод по образцу.
 - `notes/10-build-size.md` — сравнение вариантов сборки по размеру (Electron, SEA, Tauri, WebView2).
 
+## Участники (Contributors)
+
+| Участник | Вклад |
+|---|---|
+| [TigerLD](https://github.com/TigerLD) | автор проекта, постановка задач, приёмка и мейнтейнинг |
+| OpenCode Agent (DeepSeek V4.1 Flash Free) | код, автотесты, сборка и документация под руководством автора |
+
 ## Лицензия
 
 MIT. См. [LICENSE](LICENSE).
