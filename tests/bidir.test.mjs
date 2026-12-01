@@ -32,6 +32,14 @@ test("the same file never pairs with itself and weak matches are dropped", () =>
   );
 });
 
+test("length alone is not enough for automatic pairing", () => {
+  const noIds = { ...front, cableId: "", fiberId: "" };
+  assert.deepEqual(
+    rankBackCandidates(noIds, [{ ...noIds, path: "C:/traces/same-length.sor" }]),
+    [],
+  );
+});
+
 test("a close length and the same wavelength add to the score", () => {
   const same = scoreBackCandidate(front, { ...front, path: "x.sor" });
   const near = scoreBackCandidate(front, { ...front, path: "x.sor", rangeM: 11800 });

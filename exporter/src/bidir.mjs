@@ -91,6 +91,11 @@ export function rankBackCandidates(front, candidates, { minScore = BACK_MIN_SCOR
   for (const candidate of Array.isArray(candidates) ? candidates : []) {
     const path = text(candidate?.path);
     if (!path || path === frontPath) continue;
+    // Auto-pairing never relies on length alone: at least the cable or the
+    // fibre identifier must match, otherwise the user chooses the file.
+    if (!sameText(front?.cableId, candidate?.cableId) && !sameText(front?.fiberId, candidate?.fiberId)) {
+      continue;
+    }
     const { score, reasons } = scoreBackCandidate(front, candidate);
     if (score < minScore) continue;
     ranked.push({ ...candidate, score, reasons });
