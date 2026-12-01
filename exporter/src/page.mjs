@@ -433,8 +433,10 @@ export const PAGE = `<!doctype html>
       <label class="chk"><input type="checkbox" id="setFiles" checked> показывать таблицу файлов</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setLsa"> LSA: линейная аппроксимация наклона</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setRatio"> пропорции графика 4:1 (иначе 1:1)</label>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" id="setGrid" checked> сетка графика</label>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" id="setEventMarks" checked> номера событий на графике</label>
       <div class="row" style="margin-top:10px"><button id="setReset">Сбросить сохранённые поля</button></div>
-      <div class="hint" style="margin-top:8px">Настройки интерфейса хранятся локально в профиле приложения.</div>
+      <div class="hint" style="margin-top:8px">Настройки интерфейса хранятся локально в профиле приложения. Язык интерфейса — русский; английская локализация пока не сделана.</div>
     </div>
     <div class="dlgfoot"><button data-close="dlgSettings">Закрыть</button></div>
   </div>
@@ -564,17 +566,19 @@ function chartSvg(rr) {
   var o = [];
   o.push('<rect x="0" y="0" width="' + w + '" height="' + h + '" fill="#ffffff"/>');
 
-  // Plot frame and grid.
+  // Plot frame and grid. The frame and tick labels stay; only the grey grid
+  // lines can be switched off in settings.
+  var showGrid = !$("#setGrid") || $("#setGrid").checked;
   o.push('<rect x="' + L + '" y="' + T + '" width="' + (w - L - R) + '" height="' + (h - T - B) + '" fill="none" stroke="#9a9a9a"/>');
   for (i = 0; i <= 5; i++) {
     var tx = rr.x0 + (rr.x1 - rr.x0) * i / 5, px = X(tx);
-    o.push('<line x1="' + px.toFixed(1) + '" y1="' + T + '" x2="' + px.toFixed(1) + '" y2="' + (h - B) + '" stroke="#dfdfdf"/>');
+    if (showGrid) o.push('<line x1="' + px.toFixed(1) + '" y1="' + T + '" x2="' + px.toFixed(1) + '" y2="' + (h - B) + '" stroke="#dfdfdf"/>');
     var label = rr.x1 >= 2000 ? Math.round(tx) + "" : tx.toFixed(0);
     o.push('<text x="' + px.toFixed(1) + '" y="' + (h - B + 14) + '" font-size="11" fill="#333" text-anchor="middle">' + label + '</text>');
   }
   for (i = 0; i <= 4; i++) {
     var vy = ymin + (ymax - ymin) * i / 4, py = Y(vy);
-    o.push('<line x1="' + L + '" y1="' + py.toFixed(1) + '" x2="' + (w - R) + '" y2="' + py.toFixed(1) + '" stroke="#dfdfdf"/>');
+    if (showGrid) o.push('<line x1="' + L + '" y1="' + py.toFixed(1) + '" x2="' + (w - R) + '" y2="' + py.toFixed(1) + '" stroke="#dfdfdf"/>');
     o.push('<text x="' + (L - 6) + '" y="' + (py + 4).toFixed(1) + '" font-size="11" fill="#333" text-anchor="end">' + vy.toFixed(2) + '</text>');
   }
   o.push('<text x="' + (w - R) + '" y="' + (h - 5) + '" font-size="10" fill="#555" text-anchor="end">м</text>');
@@ -597,7 +601,8 @@ function chartSvg(rr) {
   }
 
   // Event marks: short red ticks and number.
-  d.events.forEach(function (ev) {
+  var showMarks = !$("#setEventMarks") || $("#setEventMarks").checked;
+  if (showMarks) d.events.forEach(function (ev) {
     if (ev.distanceM < rr.x0 || ev.distanceM > rr.x1) return;
     var ex = X(ev.distanceM);
     o.push('<line x1="' + ex.toFixed(1) + '" y1="' + (T + 2) + '" x2="' + ex.toFixed(1) + '" y2="' + (T + 16) + '" stroke="#c00000" stroke-width="1.5"/>');
@@ -1683,6 +1688,14 @@ function applyRatio() {
   if (view) renderChart();
 }
 $("#setRatio").addEventListener("change", applyRatio);
+$("#setGrid").addEventListener("change", function () {
+  if (view) renderChart();
+  saveSettings();
+});
+$("#setEventMarks").addEventListener("change", function () {
+  if (view) renderChart();
+  saveSettings();
+});
 $("#setFiles").addEventListener("change", function () {
   $("#work").classList.toggle("nofiles", !$("#setFiles").checked);
   saveSettings();
@@ -1738,7 +1751,7 @@ function saveSettings() {
       var el = $("#" + id);
       if (el) s[id] = el.value;
     });
-    ["rec", "setFiles", "setLsa", "setRatio", "lsa"].forEach(function (id) {
+    ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "lsa"].forEach(function (id) {
       var el = $("#" + id);
       if (el) s[id] = !!el.checked;
     });
