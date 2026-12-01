@@ -209,7 +209,7 @@ export const PAGE = `<!doctype html>
       <table>
         <thead><tr>
           <th class="c"><input type="checkbox" id="all" checked></th>
-          <th>Файл</th><th class="r">Длина, км</th><th>CRC</th>
+          <th>Файл</th><th class="r">Окно данных, км</th><th>CRC</th>
         </tr></thead>
         <tbody id="tbody"></tbody>
       </table>
@@ -395,7 +395,7 @@ export const PAGE = `<!doctype html>
     <div class="dlgtitle"><span>Создание новой рефлектограммы</span><button data-close="dlgCreate">✕</button></div>
     <div class="dlgbody">
       <div class="edits">
-        <div><label class="fl">Длина, км</label><input id="gRange" value="2"></div>
+        <div><label class="fl">Окно данных, км</label><input id="gRange" value="2"></div>
         <div><label class="fl">Точек</label><input id="gPoints" value="4000"></div>
         <div><label class="fl">Длина волны, нм</label><input id="gWave" value="1310"></div>
         <div><label class="fl">Импульс, нс</label><input id="gPulse" value="10"></div>
@@ -712,7 +712,8 @@ function renderParams(d) {
     ["Дата измерения", fmtDate(p.date)],
     ["Длина волны", p.wavelengthNm + " нм"],
     ["Импульс", p.pulseNs.join(" / ") + " нс"],
-    ["Диапазон", fmtKm(d.rangeM) + " км"],
+    ["Длина окна данных", fmtKm(d.rangeM) + " км"],
+    ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtKm(d.fiberLengthM) + " км"],
     ["Число точек", d.points],
     ["Разрешение", (d.resolutionM * 1000).toFixed(0) + " мм"],
     ["Показатель преломления", p.ior.toFixed(4)],
@@ -1161,7 +1162,8 @@ function buildPrintSection(d, withCursors) {
     ["Дата измерения (UTC)", fmtDate(p.date)],
     ["Длина волны", p.wavelengthNm + " нм"],
     ["Импульс", p.pulseNs.join(" / ") + " нс"],
-    ["Диапазон", fmtKm(d.rangeM) + " км"],
+    ["Длина окна данных", fmtKm(d.rangeM) + " км"],
+    ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtKm(d.fiberLengthM) + " км"],
     ["Точек", String(d.points)],
     ["Разрешение", (d.resolutionM * 1000).toFixed(0) + " мм"],
     ["Показатель преломления", p.ior.toFixed(4)],

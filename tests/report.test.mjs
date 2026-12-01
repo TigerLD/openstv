@@ -75,3 +75,15 @@ test("Excel total is marked as instrument when the file stores it", async () => 
   assert.ok(values.some((v) => typeof v === "string" && v.includes("(прибор)")));
   assert.ok(values.some((v) => v === 1.234));
 });
+
+test("Excel names the data window separately and shows the computed loss", async () => {
+  const wb = await buildWorkbook([model], { summary: false });
+  const ws = wb.worksheets[0];
+  const values = [];
+  ws.eachRow((row) => row.eachCell((cell) => values.push(cell.value)));
+  assert.ok(values.includes("Длина волокна, км"));
+  assert.ok(values.includes("Длина окна данных, км"));
+  assert.ok(values.includes("Итого потерь (расчёт), дБ"));
+  assert.ok(values.some((v) => v === 0.375), "computed loss is written as a number");
+  assert.ok(!values.includes("Длина трассы, км"));
+});

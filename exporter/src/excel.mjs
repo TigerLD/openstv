@@ -2,6 +2,7 @@
 import ExcelJS from "exceljs";
 import { renderTracePng } from "./chartpng.mjs";
 import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
+import { fiberLoss } from "./fiber.mjs";
 
 const THIN = { style: "thin", color: { argb: "FF9E9E9E" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
@@ -35,11 +36,13 @@ function styleHeader(row) {
 }
 
 function addInfo(ws, model) {
+  const fl = fiberLoss(model);
   const rows = [
     ["Имя файла", model.file],
     ["Дата и время измерения", fmtDate(model.date)],
     ["Длина волны, нм", model.wavelengthNm],
-    ["Длина трассы, км", +(model.rangeM / 1000).toFixed(3)],
+    ["Длина волокна, км", fl.lengthM == null ? "—" : +(fl.lengthM / 1000).toFixed(3)],
+    ["Длина окна данных, км", +(model.rangeM / 1000).toFixed(3)],
     ["Разрешение, м", +model.resolutionM.toFixed(3)],
     ["Число точек", model.points],
     ["Импульс, нс", model.pulseNs.join(" / ")],
@@ -51,7 +54,11 @@ function addInfo(ws, model) {
     ["Конец (B)", model.gen.locationB],
     ["Оператор", model.gen.operator],
     ["Комментарий", model.gen.comment],
-    ["Общие потери, дБ", `${(model.summary?.totalLossDb ?? 0).toFixed(3)} (${model.summary?.totalLossSource === "instrument" ? "прибор" : "расчёт"})`],
+    ["Потери расчётные, дБ", fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)],
+    ["Потери приборные, дБ", fl.instrumentDb == null ? "—" : +fl.instrumentDb.toFixed(3)],
+    ["Общие потери, дБ", fl.mainDb == null
+      ? "—"
+      : `${fl.mainDb.toFixed(3)} (${fl.mainSource === "instrument" ? "прибор" : "расчёт"})`],
     ["Рефлектометр", model.sup.otdr],
     ["Модуль", model.sup.module],
     ["Модуль S/N", model.sup.moduleSerial],
@@ -87,15 +94,18 @@ function addEvents(ws, model) {
       cell.alignment = { vertical: "top", wrapText: col === 7 };
     });
   }
-  // Total loss: the instrument value is shown as such, otherwise the event sum.
+  // Loss totals: the instrument value is shown as such and the computed value
+  // (events + slope) is printed separately, never mixed with it.
   const last = model.events[model.events.length - 1];
   if (last) {
-    const instrument = model.summary?.totalLossSource === "instrument";
-    const total = instrument
-      ? model.summary.totalLossDb
-      : model.events.filter((e) => e.distanceM > 1).reduce((a, e) => a + e.spliceLossDb, 0);
-    const label = instrument ? "Итого потерь (прибор), дБ" : "Итого потерь на трассе, дБ";
-    const row = ws.addRow(["", label, "", +total.toFixed(3)]);
+    const fl = fiberLoss(model);
+    if (fl.instrumentDb != null) {
+      const row = ws.addRow(["", "Итого потерь (прибор), дБ", "", +fl.instrumentDb.toFixed(3)]);
+      row.getCell(2).font = LABEL_FONT;
+      row.getCell(4).font = LABEL_FONT;
+      row.eachCell((cell) => (cell.border = BORDER));
+    }
+    const row = ws.addRow(["", "Итого потерь (расчёт), дБ", "", fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)]);
     row.getCell(2).font = LABEL_FONT;
     row.getCell(4).font = LABEL_FONT;
     row.eachCell((cell) => (cell.border = BORDER));
@@ -201,22 +211,24 @@ export async function buildWorkbook(models, { summary = true } = {}) {
   if (summary && models.length > 1) {
     const ws = wb.addWorksheet("Сводка");
     const cols = [
-      "Файл", "Дата", "Длина волны, нм", "Кабель", "Волокно", "Длина, км",
-      "Импульс, нс", "Событий", "Оператор", "S/N", "CRC",
+      "Файл", "Дата", "Длина волны, нм", "Кабель", "Волокно", "Длина волокна, км",
+      "Окно данных, км", "Импульс, нс", "Событий", "Оператор", "S/N", "CRC",
     ];
     ws.addRow(cols);
     styleHeader(ws.getRow(1));
     ws.columns = [
       { width: 34 }, { width: 20 }, { width: 16 }, { width: 14 }, { width: 10 },
-      { width: 12 }, { width: 12 }, { width: 10 }, { width: 24 }, { width: 16 }, { width: 8 },
+      { width: 18 }, { width: 16 }, { width: 12 }, { width: 10 }, { width: 24 }, { width: 16 }, { width: 8 },
     ];
     for (const m of models) {
+      const fl = fiberLoss(m);
       const row = ws.addRow([
         m.file,
         fmtDate(m.date),
         m.wavelengthNm,
         m.gen.cableId,
         m.gen.fiberId,
+        fl.lengthM == null ? "—" : +(fl.lengthM / 1000).toFixed(3),
         +(m.rangeM / 1000).toFixed(3),
         m.pulseNs.join("/"),
         m.events.length,

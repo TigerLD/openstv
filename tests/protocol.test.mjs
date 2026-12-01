@@ -45,3 +45,34 @@ test("computed loss is labelled when the instrument did not store it", () => {
   const html = buildProtocol([model], { kind: "rd-4" });
   assert.match(html, /рассчитано как сумма потерь/i);
 });
+
+const firstRow = (html) => [...html.match(/<tbody><tr>([\s\S]*?)<\/tr>/)[1].matchAll(/<td>([^<]*)<\/td>/g)].map((m) => m[1]);
+
+test("protocol length is the far-end event, not the data window", () => {
+  const cells = firstRow(buildProtocol([model], { kind: "rd-4" }));
+  assert.equal(cells[2], "0.500");
+  assert.equal(model.rangeM, 1000);
+});
+
+test("protocol prints computed and instrument losses with their source", () => {
+  const instrumented = {
+    ...model,
+    summary: { ...model.summary, totalLossDb: 1.234, totalLossSource: "instrument" },
+  };
+  const html = buildProtocol([instrumented], { kind: "rd-4" });
+  assert.match(html, /расчётное 0\.375 дБ \(события и наклон\)/);
+  assert.match(html, /приборное 1\.234 дБ \(KeyEvents\)/);
+});
+
+test("protocol demands a check when no far-end event proves the fibre length", () => {
+  const noEnd = {
+    ...model,
+    events: model.events.map((e, i) =>
+      i === model.events.length - 1 ? { ...e, typeRaw: "0FFFFFLS", type: "Потери" } : e
+    ),
+  };
+  const html = buildProtocol([noEnd], { kind: "rd-4", normPerKm: 0.4 });
+  const cells = firstRow(html);
+  assert.equal(cells[2], "—");
+  assert.equal(cells.at(-1), "требуется проверка");
+});

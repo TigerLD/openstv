@@ -1,16 +1,20 @@
 // Normalize a parsed SOR into a report-friendly model.
 import { summarize } from "./sor.mjs";
+import { fiberComputedLossDb, fiberLengthM } from "./fiber.mjs";
 
 export function toModel(sor, name = "") {
   const s = summarize(sor, name);
-  return {
+  const model = {
     file: name,
     format: s.format,
     date: sor.fxd.date,
     wavelengthNm: s.wavelengthNm,
     pulseNs: sor.fxd.pulseWidths,
     points: sor.fxd.numDataPoints,
+    // rangeM is the data window (resolution × points); it is not the fibre
+    // length. Reports label it "длина окна данных" and use fiberLengthM below.
     rangeM: s.rangeM,
+    windowLengthM: s.rangeM,
     resolutionM: s.resolutionM,
     ior: sor.fxd.indexOfRefraction,
     unit: sor.fxd.unitCode === "km" ? "км" : sor.fxd.unitCode === "m" ? "м" : sor.fxd.unitCode,
@@ -57,4 +61,7 @@ export function toModel(sor, name = "") {
     checksumOk: sor.checksum?.match ?? null,
     trace: sor.data ? Array.from(sor.data.points) : [],
   };
+  model.fiberLengthM = fiberLengthM(model);
+  model.fiberComputedLossDb = fiberComputedLossDb(model);
+  return model;
 }

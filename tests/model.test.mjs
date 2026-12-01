@@ -23,6 +23,14 @@ test("total loss is taken from the instrument and marked as computed otherwise",
   assert.equal(s.totalLossDb, expected);
 });
 
+test("model separates the fibre length and its computed loss from the data window", () => {
+  const m = toModel(parseSor(original), "small.sor");
+  assert.equal(m.windowLengthM, 1000);
+  assert.equal(m.rangeM, 1000);
+  assert.ok(Math.abs(m.fiberLengthM - 500.008) < 0.01);
+  assert.ok(Math.abs(m.fiberComputedLossDb - 0.375) < 1e-3);
+});
+
 test("instrument summary is not overwritten by the event sum", () => {
   const events = readTraceEvents(original);
   const patched = rewriteSor(original, {

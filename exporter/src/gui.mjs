@@ -225,6 +225,7 @@ function tracePayload(rawFile) {
     format: String(sor.format),
     points: model.points,
     rangeM: model.rangeM,
+    fiberLengthM: model.fiberLengthM,
     resolutionM: model.resolutionM,
     summary: model.summary,
     params,
@@ -936,7 +937,7 @@ async function handle(req, res, opts = {}) {
     if (!isAllowed(opts.allowed, outDir)) return denyPath(res);
     const rangeM = Number(body.rangeM);
     if (!isFinite(rangeM) || rangeM < 10 || rangeM > 500000) {
-      return sendJson(res, 400, { error: "длина трассы должна быть от 10 м до 500 км" });
+      return sendJson(res, 400, { error: "длина окна данных должна быть от 10 м до 500 км" });
     }
     const points = Number(body.points) || 3000;
     if (points < 250 || points > 200000) {

@@ -2,6 +2,7 @@
 // Output is a self-contained HTML file that opens in Word/LibreOffice and prints
 // to PDF without any external assets.
 import { writeFileSync } from "node:fs";
+import { fiberVerdict } from "./fiber.mjs";
 
 const KINDS = {
   "rd-4": {
@@ -33,17 +34,9 @@ const fmtDate = (d) => {
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
 };
 
-// Prefer the instrument's own total loss; fall back to the sum of event losses.
-function lossOf(model) {
-  if (model.summary?.totalLossSource === "instrument" && Number.isFinite(model.summary.totalLossDb)) {
-    return { value: model.summary.totalLossDb, source: "instrument" };
-  }
-  const value = model.events
-    .filter((e) => e.distanceM > 1)
-    .reduce((a, e) => a + e.spliceLossDb, 0);
-  return { value, source: "computed" };
-}
-
+// Prefer the instrument's own total loss; fall back to the computed loss
+// (event splices + fibre attenuation). Both values are printed under the table
+// with their source, so the reader can see where the number came from.
 function minReflection(model) {
   const values = model.events.filter((e) => e.reflectionLossDb < 0).map((e) => e.reflectionLossDb);
   return values.length ? Math.min(...values) : null;
@@ -109,22 +102,25 @@ export function buildProtocol(models, opts = {}) {
 
   const rows = [];
   models.forEach((m, i) => {
-    const km = m.rangeM / 1000;
-    const loss = lossOf(m).value;
-    const norm = normPerKm == null ? null : normPerKm * km;
-    const verdict = norm == null ? "норма не задана" : loss <= norm + 1e-6 ? "годен" : "не годен";
+    const result = fiberVerdict(m, normPerKm);
+    const km = result.lengthM == null ? null : result.lengthM / 1000;
+    const kmText = km == null ? "—" : km.toFixed(3);
+    const loss = result.mainDb;
+    const lossText = loss == null ? "—" : loss.toFixed(2);
+    const norm = result.normDb;
+    const verdict = result.verdict;
     if (kind === "rd-6") {
       const refl = minReflection(m);
       rows.push(`<tr>
-<td>${i + 1}</td><td>${esc(m.gen.fiberId)}</td><td>${km.toFixed(3)}</td>
-<td>${m.events.length}</td><td>${loss.toFixed(2)}</td>
+<td>${i + 1}</td><td>${esc(m.gen.fiberId)}</td><td>${kmText}</td>
+<td>${m.events.length}</td><td>${lossText}</td>
 <td>${norm == null ? "—" : norm.toFixed(2)}</td>
 <td>${refl == null ? "—" : refl.toFixed(1)}</td>
 <td>${verdict}</td></tr>`);
     } else {
       rows.push(`<tr>
-<td>${i + 1}</td><td>${esc(m.gen.fiberId)}</td><td>${km.toFixed(3)}</td>
-<td>${loss.toFixed(2)}</td><td>${norm == null ? "—" : norm.toFixed(2)}</td>
+<td>${i + 1}</td><td>${esc(m.gen.fiberId)}</td><td>${kmText}</td>
+<td>${lossText}</td><td>${norm == null ? "—" : norm.toFixed(2)}</td>
 <td>${verdict}</td></tr>`);
     }
   });
@@ -148,12 +144,20 @@ ${traceSvg(m)}
       }).join("")
     : "";
 
-  const sources = new Set(models.map((m) => lossOf(m).source));
+  const sources = new Set(models.map((m) => fiberVerdict(m, null).mainSource));
   const lossNote = !models.length || !sources.has("instrument")
-    ? "Затухание рассчитано как сумма потерь на событиях (без первого события — разъёма)."
+    ? "Затухание рассчитано как сумма потерь на событиях и затухания участков по наклону (без первого события — разъёма)."
     : sources.has("computed")
-      ? "Затухание взято из блока KeyEvents, где прибор его записал; для остальных трасс — сумма потерь на событиях (без первого — разъёма)."
+      ? "Затухание взято из блока KeyEvents, где прибор записал приборное значение; для остальных трасс — расчётное (события и наклон участков)."
       : "Затухание взято из блока KeyEvents — приборное значение.";
+  const lossValues = models.map((m, i) => {
+    const r = fiberVerdict(m, null);
+    const parts = [];
+    if (r.instrumentDb != null) parts.push(`приборное ${r.instrumentDb.toFixed(3)} дБ (KeyEvents)`);
+    if (r.computedDb != null) parts.push(`расчётное ${r.computedDb.toFixed(3)} дБ (события и наклон)`);
+    if (parts.length === 0) parts.push("не определено: конец волокна не найден");
+    return `${i + 1}) ${parts.join(", ")}`;
+  }).join("; ");
 
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
@@ -188,7 +192,8 @@ ${header({ org: opts.org, object: opts.object, cable: opts.cable, date, instrume
 <div class="note">${normPerKm == null
   ? "Норма затухания не задана. Укажите её по действующему нормативному документу перед печатью."
   : `Норма затухания принята ${normPerKm.toFixed(2)} дБ/км; проверьте её по действующему документу.`}
-${lossNote}</div>
+${lossNote}
+<div class="note">Потери: ${lossValues}</div></div>
 ${details}
 ${signatures()}
 <div class="note">Сформировано OpenSTV. Проверка норм и подписи — на ответственности исполнителя.</div>
