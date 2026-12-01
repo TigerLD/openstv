@@ -1,0 +1,41 @@
+// Human-readable notices for synthetic and edited traces.
+//
+// A trace made by the built-in generator is not a measurement and must never
+// be presented as one. A trace edited by OpenSTV keeps the original instrument
+// block but carries an "изменено OpenSTV ..." line in SupParams.other.
+
+export function isSimulated(model) {
+  const supplier = String(model?.sup?.supplier ?? "").trim();
+  const otdr = String(model?.sup?.otdr ?? "").trim();
+  return supplier === "OpenSTV" || otdr === "Virtual OTDR";
+}
+
+export function isModified(model) {
+  return modificationLine(model) !== null;
+}
+
+// The last "изменено OpenSTV ..." entry, so the report can name the operation.
+export function modificationLine(model) {
+  const other = String(model?.sup?.other ?? "");
+  const matches = other.match(/изменено OpenSTV[^;\r\n]*/gi);
+  return matches && matches.length ? matches[matches.length - 1].trim() : null;
+}
+
+export function reportNotices(model) {
+  const notices = [];
+  if (isSimulated(model)) {
+    notices.push({
+      kind: "simulated",
+      text: "СМОДЕЛИРОВАННАЯ ТРАССА. Не является результатом измерения.",
+    });
+  }
+  const modified = modificationLine(model);
+  if (modified) {
+    notices.push({ kind: "modified", text: `Изменённая трасса: ${modified}` });
+  }
+  return notices;
+}
+
+export function noticeText(model) {
+  return reportNotices(model).map((n) => n.text).join(" ");
+}

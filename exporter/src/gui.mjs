@@ -706,7 +706,12 @@ async function handle(req, res, opts = {}) {
 
     let out;
     try {
-      out = rewriteSor(buf, { data: newData, events: { events: kept, summary }, numDataPoints: newData.n });
+      out = rewriteSor(buf, {
+        data: newData,
+        events: { events: kept, summary },
+        numDataPoints: newData.n,
+        mark: { version: VERSION, date: new Date().toISOString(), operations: "обрезка" },
+      });
     } catch (e) {
       return sendJson(res, 400, { error: `не удалось пересобрать файл: ${e.message}` });
     }
@@ -782,7 +787,10 @@ async function handle(req, res, opts = {}) {
 
     let out;
     try {
-      out = rewriteSor(buf, { data: { ...data, raw } });
+      out = rewriteSor(buf, {
+        data: { ...data, raw },
+        mark: { version: VERSION, date: new Date().toISOString(), operations: "шумоподавление" },
+      });
     } catch (e) {
       return sendJson(res, 400, { error: `не удалось пересобрать файл: ${e.message}` });
     }
@@ -863,7 +871,10 @@ async function handle(req, res, opts = {}) {
 
     let out;
     try {
-      out = rewriteSor(buf, { events: { events, summary } });
+      out = rewriteSor(buf, {
+        events: { events, summary },
+        mark: { version: VERSION, date: new Date().toISOString(), operations: "правка событий" },
+      });
     } catch (e) {
       return sendJson(res, 400, { error: `не удалось пересобрать файл: ${e.message}` });
     }
@@ -1085,7 +1096,10 @@ async function handle(req, res, opts = {}) {
     }
     if (!changed) return sendJson(res, 400, { error: "точки вне диапазона трассы" });
 
-    const out = rewriteSor(buf, { data: { ...data, raw } });
+    const out = rewriteSor(buf, {
+      data: { ...data, raw },
+      mark: { version: VERSION, date: new Date().toISOString(), operations: "правка графика" },
+    });
     const outDir = String(body.outDir ?? "").trim() ? resolve(String(body.outDir).trim()) : dirname(file);
     if (!isAllowed(opts.allowed, outDir)) return denyPath(res);
     mkdirSync(outDir, { recursive: true });

@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import { renderTracePng } from "./chartpng.mjs";
 import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
 import { fiberLoss } from "./fiber.mjs";
+import { noticeText, reportNotices } from "./notices.mjs";
 
 const THIN = { style: "thin", color: { argb: "FF9E9E9E" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
@@ -54,6 +55,7 @@ function addInfo(ws, model) {
     ["Конец (B)", model.gen.locationB],
     ["Оператор", model.gen.operator],
     ["Комментарий", model.gen.comment],
+    ["Примечание", noticeText(model) || "—"],
     ["Потери расчётные, дБ", fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)],
     ["Потери приборные, дБ", fl.instrumentDb == null ? "—" : +fl.instrumentDb.toFixed(3)],
     ["Общие потери, дБ", fl.mainDb == null
@@ -122,6 +124,12 @@ function addTraceSheet(wb, model, sheetName) {  const ws = wb.addWorksheet(sheet
   title.font = TITLE_FONT;
   ws.mergeCells(title.number, 1, title.number, 7);
   ws.addRow([]);
+  const notices = reportNotices(model);
+  if (notices.length) {
+    const alert = ws.addRow([notices.map((n) => n.text).join(" ")]);
+    alert.font = { bold: true, color: { argb: "FFB00020" } };
+    ws.mergeCells(alert.number, 1, alert.number, 7);
+  }
   addInfo(ws, model);
   ws.addRow([]);
   const h = ws.addRow(["События"]);
@@ -212,13 +220,14 @@ export async function buildWorkbook(models, { summary = true } = {}) {
     const ws = wb.addWorksheet("Сводка");
     const cols = [
       "Файл", "Дата", "Длина волны, нм", "Кабель", "Волокно", "Длина волокна, км",
-      "Окно данных, км", "Импульс, нс", "Событий", "Оператор", "S/N", "CRC",
+      "Окно данных, км", "Импульс, нс", "Событий", "Оператор", "S/N", "CRC", "Примечание",
     ];
     ws.addRow(cols);
     styleHeader(ws.getRow(1));
     ws.columns = [
       { width: 34 }, { width: 20 }, { width: 16 }, { width: 14 }, { width: 10 },
-      { width: 18 }, { width: 16 }, { width: 12 }, { width: 10 }, { width: 24 }, { width: 16 }, { width: 8 },
+      { width: 18 }, { width: 16 }, { width: 12 }, { width: 10 }, { width: 24 }, { width: 16 },
+      { width: 8 }, { width: 42 },
     ];
     for (const m of models) {
       const fl = fiberLoss(m);
@@ -235,6 +244,7 @@ export async function buildWorkbook(models, { summary = true } = {}) {
         m.gen.operator,
         m.sup.otdrSerial,
         m.checksumOk ? "OK" : "—",
+        noticeText(m) || "—",
       ]);
       row.eachCell((cell) => (cell.border = BORDER));
     }

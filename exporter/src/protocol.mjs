@@ -3,6 +3,7 @@
 // to PDF without any external assets.
 import { writeFileSync } from "node:fs";
 import { fiberVerdict } from "./fiber.mjs";
+import { reportNotices } from "./notices.mjs";
 
 const KINDS = {
   "rd-4": {
@@ -159,6 +160,11 @@ ${traceSvg(m)}
     return `${i + 1}) ${parts.join(", ")}`;
   }).join("; ");
 
+  const notices = [...new Set(models.flatMap((m) => reportNotices(m).map((n) => n.text)))];
+  const noticeBlocks = notices
+    .map((text) => `<div class="alert">${esc(text)}</div>`)
+    .join("\n");
+
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <title>${esc(spec.subtitle)} · ${esc(opts.object || "протокол")}</title>
@@ -182,11 +188,14 @@ ${traceSvg(m)}
   table.sign .line { border-bottom:1px solid #000; width:38%; }
   table.sign .small { color:#555; font-size:8.5pt; }
   .note { font-size:9pt; color:#444; margin-top:10px; }
+  .alert { border:2px solid #b00020; color:#b00020; background:#fff4f4; padding:6px 10px;
+           margin:8px 0; font-weight:bold; text-align:center; }
   @media print { .trace { page-break-inside:avoid; } }
 </style></head><body>
 <h1>${esc(spec.title)}</h1>
 <h2>${esc(spec.subtitle)} · РД 45.156-2000</h2>
 ${header({ org: opts.org, object: opts.object, cable: opts.cable, date, instrument })}
+${noticeBlocks}
 <table class="grid"><thead><tr>${spec.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
 <tbody>${rows.join("") || `<tr><td colspan="${spec.columns.length}">нет данных</td></tr>`}</tbody></table>
 <div class="note">${normPerKm == null

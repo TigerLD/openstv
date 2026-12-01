@@ -176,6 +176,23 @@ test("bidirectional comparison pairs the loss of both directions", async (t) => 
   }
 });
 
+test("editing operations record a modification line in SupParams.other", async (t) => {
+  const { dir, source, post } = await setup(t);
+  const calls = [
+    ["/api/setpoint", { file: source, points: [{ distanceM: 100, levelDb: 10 }], outDir: dir }, "правка графика"],
+    ["/api/denoise", { file: source, aM: 100, bM: 300, width: 31, outDir: dir }, "шумоподавление"],
+    ["/api/crop", { file: source, aM: 100, bM: 400, outDir: dir }, "обрезка"],
+    ["/api/event", { file: source, action: "update", index: 2, event: { spliceLossDb: 0.25 }, outDir: dir }, "правка событий"],
+  ];
+  for (const [path, body, operation] of calls) {
+    const res = await post(path, body);
+    assert.equal(res.status, 200, path);
+    const { out } = await res.json();
+    const other = parseSor(readFileSync(out)).sup.other;
+    assert.match(other, new RegExp(`изменено OpenSTV [^,]+, [^,]+, ${operation}`), path);
+  }
+});
+
 test("protocol, span report and exports are produced through the API", async (t) => {
   const { dir, source, post } = await setup(t);
 

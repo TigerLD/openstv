@@ -83,6 +83,49 @@ function patchFxd(data, { timestamp, ior, pulseNs, averagingTimeS }) {
 
 const GEN_STRING_FIELDS = ["cableId", "fiberId", "locationA", "locationB", "cableCodeFiberType", "operator", "comment"];
 
+// SupParams is a fixed list of NUL-terminated strings. The "other" field is a
+// free-form place for tool remarks; the original text is always kept and the
+// new remark is appended, never substituted.
+const SUP_FIELDS = ["supplier", "otdr", "otdrSerial", "module", "moduleSerial", "software", "other"];
+
+function readSupFields(data) {
+  const fields = [];
+  let p = 0;
+  for (const name of SUP_FIELDS) {
+    const start = p;
+    while (p < data.length && data[p] !== 0) p++;
+    fields.push({ name, start, end: p, text: decodeField(data.subarray(start, p)) });
+    if (p < data.length) p++;
+  }
+  return { fields, tail: data.subarray(p) };
+}
+
+export function markLine({ version, date, operations } = {}) {
+  const stamp = date ? String(date) : new Date().toISOString();
+  const ops = Array.isArray(operations) ? operations.filter(Boolean).join(", ") : String(operations ?? "").trim();
+  return `изменено OpenSTV ${version ?? ""}, ${stamp}${ops ? `, ${ops}` : ""}`;
+}
+
+function patchSup(data, mark) {
+  const { fields, tail } = readSupFields(data);
+  const line = markLine(mark);
+  const other = fields.find((f) => f.name === "other");
+  if (!other) return null;
+  const original = other.text;
+  if (original.includes(line)) return null;
+  const nextOther = original ? `${original}; ${line}` : line;
+  const out = [];
+  for (const field of fields) {
+    const bytes = field.name === "other"
+      ? encodeField(nextOther, data.subarray(field.start, field.end))
+      : data.subarray(field.start, field.end);
+    out.push(bytes, Buffer.from([0]));
+  }
+  out.push(tail);
+  return Buffer.concat(out);
+}
+
+
 // Locate GenParams fields without rebuilding the block. Unedited fields keep
 // their original bytes, including their original encoding.
 function readGenFields(data) {
@@ -356,6 +399,11 @@ function rewriteSorUnsafe(buf, patch = {}) {
     if (name === "KeyEvents" && patch.events) {
       return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), buildTraceEvents(patch.events, format)]) };
     }
+    if (name === "SupParams" && patch.mark) {
+      const patched = patchSup(b.body.subarray(dataStart), patch.mark);
+      if (!patched) return b;
+      return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), patched]) };
+    }
     if (
       name === "FxdParams" &&
       (patch.numDataPoints !== undefined || patch.pulseNs !== undefined || patch.averagingTimeS !== undefined)
@@ -409,7 +457,7 @@ function rewriteSorUnsafe(buf, patch = {}) {
   }
 
   const result = assembleV2(parsed.version, blocks);
-  verifyRebuild(buf, result, new Set(["DataPts", "KeyEvents", "FxdParams", "Cksum"]));
+  verifyRebuild(buf, result, new Set(["DataPts", "KeyEvents", "FxdParams", "SupParams", "Cksum"]));
   return result;
 }
 
