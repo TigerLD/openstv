@@ -1,12 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { powerShellScript, psQuote, spawnDetached } from "../exporter/src/shell.mjs";
+import { powerShellScript, psQuote, runPowerShell, spawnDetached } from "../exporter/src/shell.mjs";
 
 test("psQuote doubles single quotes and never emits a bare backslash escape", () => {
   assert.equal(psQuote("простой"), "простой");
   assert.equal(psQuote("a'b"), "a''b");
   assert.equal(psQuote("'; Remove-Item C:\\ -Recurse; '"), "''; Remove-Item C:\\ -Recurse; ''");
+});
+
+test("psQuote escapes typographic single quotes too", () => {
+  for (const q of ["\u2018", "\u2019", "\u201a", "\u201b"]) {
+    assert.equal(psQuote(`a${q}b`), "a''b", `U+${q.codePointAt(0).toString(16)}`);
+  }
 });
 
 test("a quoted value cannot close the surrounding PowerShell string", () => {
@@ -28,4 +34,12 @@ test("powerShellScript keeps the fixed preamble first", () => {
 test("spawnDetached launches an executable without a shell", () => {
   assert.equal(spawnDetached(process.execPath, ["-e", "0"]), true);
   assert.equal(spawnDetached("definitely-not-a-real-program-xyz", []), true);
+});
+
+test("runPowerShell returns a promise and does not block the caller", () => {
+  const pending = runPowerShell(["Write-Output 'ok'"]);
+  assert.ok(pending instanceof Promise);
+  return pending.then((out) => {
+    if (process.platform === "win32") assert.equal(out, "ok");
+  });
 });

@@ -1120,14 +1120,14 @@ async function handle(req, res, opts = {}) {
     const initial = String(body.default ?? "");
     if (kind === "files") {
       const filter = "Трассы (*.sor;*.msor;*.csor;*.trc)|*.sor;*.msor;*.csor;*.trc|Все файлы (*.*)|*.*";
-      const out = pickOpenFile(title, initial, filter, true);
+      const out = await pickOpenFile(title, initial, filter, true);
       const paths = out ? out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
       paths.forEach((p) => allowPath(opts.allowed, p));
       return sendJson(res, 200, { paths });
     }
     if (kind === "open") {
       const filter = "Трассы (*.sor;*.msor;*.csor;*.trc)|*.sor;*.msor;*.csor;*.trc|Все файлы (*.*)|*.*";
-      const picked = pickOpenFile(title, initial, filter);
+      const picked = await pickOpenFile(title, initial, filter);
       if (picked) allowPath(opts.allowed, picked);
       return sendJson(res, 200, { path: picked });
     }
@@ -1137,14 +1137,14 @@ async function handle(req, res, opts = {}) {
         : /\.html?$/i.test(initial)
           ? "HTML-документ (*.html)|*.html|Все файлы (*.*)|*.*"
           : "Excel (*.xlsx)|*.xlsx|Все файлы (*.*)|*.*";
-      const picked = pickSaveFile(title, initial, filter);
+      const picked = await pickSaveFile(title, initial, filter);
       if (picked) {
         allowPath(opts.allowed, picked);
         allowPath(opts.allowed, dirname(picked));
       }
       return sendJson(res, 200, { path: picked });
     }
-    const folder = pickFolder(title, initial);
+    const folder = await pickFolder(title, initial);
     if (folder) allowPath(opts.allowed, folder);
     return sendJson(res, 200, { path: folder });
   }

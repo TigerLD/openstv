@@ -1,9 +1,17 @@
-// Process launching for the desktop shell. Every path/argument goes through an
-// argument vector: no shell string is ever built from user data.
-import { spawn, spawnSync } from "node:child_process";
+// Process launching for the desktop shell. Executables and their arguments are
+// always passed as an argument vector, never as a shell string.
+//
+// The file dialogs are WinForms, so PowerShell receives a small script. Values
+// inserted into that script (titles, filters, starting folders) go through
+// psQuote and are never concatenated raw. Dialog scripts run asynchronously so
+// the local HTTP server keeps answering while a dialog is open.
+import { spawn } from "node:child_process";
 import { dirname } from "node:path";
 
-export const psQuote = (s) => String(s ?? "").replace(/'/g, "''");
+// Single quotes inside a PowerShell single-quoted string are doubled. The four
+// typographic single quotes are escaped the same way: they are not delimiters
+// in PowerShell, but normalising them keeps the quoted value unambiguous.
+export const psQuote = (s) => String(s ?? "").replace(/['\u2018\u2019\u201a\u201b]/g, "''");
 
 export function powerShellScript(bodyLines) {
   return [
@@ -15,13 +23,36 @@ export function powerShellScript(bodyLines) {
 }
 
 export function runPowerShell(bodyLines, { timeout = 300000 } = {}) {
-  const r = spawnSync(
-    "powershell.exe",
-    ["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", powerShellScript(bodyLines)],
-    { encoding: "utf8", windowsHide: true, timeout }
-  );
-  if (r.error) return "";
-  return (r.stdout || "").trim();
+  return new Promise((resolve) => {
+    let stdout = "";
+    let settled = false;
+    let timer;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const child = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", powerShellScript(bodyLines)],
+      { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }
+    );
+    timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // the process may have exited already
+      }
+      finish("");
+    }, timeout);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.on("error", () => finish(""));
+    child.on("close", () => finish(stdout.trim()));
+  });
 }
 
 // Start a detached GUI process without cmd.exe or shell expansion.
