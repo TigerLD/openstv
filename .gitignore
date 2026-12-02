@@ -15,7 +15,8 @@ snapshots/
 research/
 
 # Образцы трасс: могут содержать данные заказчика
-samples/
+samples/*
+!samples/lengths.csv
 
 # Локальные настройки и секреты
 exporter/.npmrc
