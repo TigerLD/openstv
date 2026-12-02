@@ -58,10 +58,18 @@ function addInfo(ws, model) {
     ["Комментарий", model.gen.comment],
     ["Примечание", noticeText(model) || "—"],
     ["Потери расчётные, дБ", fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)],
+    ["Потери конечного события, дБ", fl.endEventLossDb == null || fl.endEventLossDb === 0
+      ? "—"
+      : +fl.endEventLossDb.toFixed(3)],
+    ["Включение потерь конечного события", fl.endEventLossChoice == null
+      ? "не задано (endEventLoss)"
+      : fl.endEventLossChoice === "include" ? "включены в итог" : "не включены в итог"],
     ["Потери приборные, дБ", fl.instrumentDb == null ? "—" : +fl.instrumentDb.toFixed(3)],
     ["Общие потери, дБ", fl.mainDb == null
       ? "—"
-      : `${fl.mainDb.toFixed(3)} (${fl.mainSource === "instrument" ? "прибор" : "расчёт"})`],
+      : `${fl.mainDb.toFixed(3)} (${fl.mainSource === "instrument" ? "прибор" : "расчёт"})${
+          fl.endEventLossPending ? "; итог не определён — endEventLoss не задан" : ""
+        }`],
     ["Сводка прибора", summaryNotRecalculated(model) ? SUMMARY_STALE_TEXT : "приборная, события не правились"],
     ["Рефлектометр", model.sup.otdr],
     ["Модуль", model.sup.module],

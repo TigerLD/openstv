@@ -104,7 +104,7 @@ export function buildProtocol(models, opts = {}) {
 
   const rows = [];
   models.forEach((m, i) => {
-    const result = fiberVerdict(m, normPerKm);
+    const result = fiberVerdict(m, normPerKm, { endEventLoss: opts.endEventLoss });
     const km = result.lengthM == null ? null : result.lengthM / 1000;
     const kmText = km == null ? "—" : km.toFixed(3);
     const loss = result.mainDb;
@@ -146,20 +146,35 @@ ${traceSvg(m)}
       }).join("")
     : "";
 
-  const sources = new Set(models.map((m) => fiberVerdict(m, null).mainSource));
+  const sources = new Set(models.map((m) => fiberVerdict(m, null, { endEventLoss: opts.endEventLoss }).mainSource));
   const lossNote = !models.length || !sources.has("instrument")
     ? "Затухание рассчитано как сумма потерь на событиях и затухания участков по наклону (без первого события — разъёма)."
     : sources.has("computed")
       ? "Затухание взято из блока KeyEvents, где прибор записал приборное значение; для остальных трасс — расчётное (события и наклон участков)."
       : "Затухание взято из блока KeyEvents — приборное значение.";
   const lossValues = models.map((m, i) => {
-    const r = fiberVerdict(m, null);
+    const r = fiberVerdict(m, null, { endEventLoss: opts.endEventLoss });
     const parts = [];
     if (r.instrumentDb != null) parts.push(`приборное ${r.instrumentDb.toFixed(3)} дБ (KeyEvents)`);
     if (r.computedDb != null) parts.push(`расчётное ${r.computedDb.toFixed(3)} дБ (события и наклон)`);
+    if (r.endEventLossDb != null && r.endEventLossDb !== 0) {
+      const choice =
+        r.endEventLossChoice === "include"
+          ? "включены в итог"
+          : r.endEventLossChoice === "exclude"
+            ? "не включены в итог"
+            : "включение в итог не задано";
+      parts.push(`потери конечного события ${r.endEventLossDb.toFixed(3)} дБ (${choice})`);
+    }
     if (parts.length === 0) parts.push("не определено: конец волокна не найден");
     return `${i + 1}) ${parts.join(", ")}`;
   }).join("; ");
+  const endEventPending = models.some(
+    (m) => fiberVerdict(m, null, { endEventLoss: opts.endEventLoss }).endEventLossPending
+  );
+  const endEventNote = endEventPending
+    ? " Настройка endEventLoss не задана: заключение по трассам, где есть потери конечного события, требует проверки."
+    : "";
 
   const notices = [...new Set(models.flatMap((m) => reportNotices(m).map((n) => n.text)))];
   const noticeBlocks = notices
@@ -203,7 +218,7 @@ ${noticeBlocks}
   ? "Норма затухания не задана. Укажите её по действующему нормативному документу перед печатью."
   : `Норма затухания принята ${normPerKm.toFixed(2)} дБ/км; проверьте её по действующему документу.`}
 ${lossNote}
-<div class="note">Потери: ${lossValues}</div></div>
+<div class="note">Потери: ${lossValues}${endEventNote}</div></div>
 ${details}
 ${signatures()}
 <div class="note">Сформировано OpenSTV. Проверка норм и подписи — на ответственности исполнителя.</div>

@@ -384,6 +384,11 @@ export const PAGE = `<!doctype html>
       </select>
       <div class="row" style="margin-top:4px"><input id="protoOrg" placeholder="Организация"><input id="protoObject" placeholder="Объект / участок"></div>
       <div class="row" style="margin-top:4px"><input id="protoCable" placeholder="Кабель"><input id="protoNorm" placeholder="задать по норме" style="width:150px"><span class="hint">дБ/км</span></div>
+      <div class="row" style="margin-top:4px"><select id="protoEndLoss" style="width:100%">
+        <option value="">потери конечного события: не задано</option>
+        <option value="include">потери конечного события: включать в итог</option>
+        <option value="exclude">потери конечного события: не включать</option>
+      </select></div>
       <div class="row" style="margin-top:4px"><input id="protoOut" placeholder="protocol.html"><button class="ghost" data-pick="protoOut">…</button></div>
       <button class="wide" id="doProtocol">Создать протокол</button>
     </div>
@@ -1476,6 +1481,7 @@ async function doProtocol() {
       object: $("#protoObject").value.trim(),
       cable: $("#protoCable").value.trim(),
       normPerKm: $("#protoNorm").value.trim(),
+      endEventLoss: $("#protoEndLoss").value,
       out: $("#protoOut").value.trim()
     });
     log("Протокол: " + j.out + " · трасс " + j.traces + ". Откройте его в Word или распечатайте.", "ok");

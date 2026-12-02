@@ -59,32 +59,71 @@ export function instrumentLossDb(model) {
   return null;
 }
 
+// Loss of the far-end reflective event. It is the connector/reflection at the
+// fibre end, not fibre attenuation, so whether it belongs in the link budget is
+// a site decision: the report asks for it explicitly instead of guessing.
+export function endEventLossDb(model) {
+  const end = fiberEndEvent(model);
+  if (!end || end.spliceLossDb == null) return null;
+  const value = Number(end.spliceLossDb);
+  return Number.isFinite(value) ? value : null;
+}
+
+function endEventLossChoice(value) {
+  if (value === true || value === "include") return "include";
+  if (value === false || value === "exclude") return "exclude";
+  return null;
+}
+
 // Both values with their source. "main" is what the primary report column
 // shows: the instrument value when the file stores one, otherwise the computed
 // one. The other value is printed next to it.
-export function fiberLoss(model) {
+export function fiberLoss(model, opts = {}) {
   const lengthM = fiberLengthM(model);
   const computedDb = fiberComputedLossDb(model);
+  const endDb = endEventLossDb(model);
+  const computedWithoutEndDb =
+    computedDb == null ? null : Number((computedDb - (endDb ?? 0)).toFixed(6));
   const instrumentDb = instrumentLossDb(model);
-  const mainDb = instrumentDb != null ? instrumentDb : computedDb;
+  const choice = endEventLossChoice(opts.endEventLoss);
+  const mainDb =
+    instrumentDb != null
+      ? instrumentDb
+      : choice === "exclude"
+        ? computedWithoutEndDb
+        : computedDb;
   return {
     lengthM,
     endEvent: fiberEndEvent(model),
     computedDb,
+    computedWithoutEndDb,
+    endEventLossDb: endDb,
+    endEventLossChoice: choice,
+    // The file has a non-zero far-end loss, but the report was not told whether
+    // to include it. A verdict would depend on that choice, so it is withheld.
+    endEventLossPending: instrumentDb == null && endDb != null && endDb !== 0 && choice == null,
     instrumentDb,
     mainDb,
     mainSource: instrumentDb != null ? "instrument" : "computed",
   };
 }
 
-export function fiberVerdict(model, normPerKm) {
-  const loss = fiberLoss(model);
+export function fiberVerdict(model, normPerKm, opts = {}) {
+  const loss = fiberLoss(model, opts);
   const norm = Number(normPerKm) > 0 ? Number(normPerKm) : null;
   if (norm == null) return { ...loss, normDb: null, verdict: "норма не задана" };
   if (loss.lengthM == null || loss.mainDb == null) {
     return { ...loss, normDb: null, verdict: "требуется проверка" };
   }
   const normDb = norm * (loss.lengthM / 1000);
+  if (loss.endEventLossPending) {
+    return {
+      ...loss,
+      normDb,
+      verdict: "требуется проверка",
+      reason: "не задано, включать ли потери конечного события в итог",
+    };
+  }
   const verdict = loss.mainDb <= normDb + 1e-6 ? "годен" : "не годен";
   return { ...loss, normDb, verdict };
 }

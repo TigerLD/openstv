@@ -943,6 +943,7 @@ async function handle(req, res, opts = {}) {
         cable: body.cable,
         date: body.date,
         normPerKm: body.normPerKm,
+        endEventLoss: body.endEventLoss,
       });
     } catch (e) {
       return sendJson(res, 400, { error: `не удалось создать протокол: ${e.message}` });

@@ -52,5 +52,5 @@ test("a real trace with a long fibre and a missing end slope is not understated"
   const loss = fiberComputedLossDb(real);
   assert.ok(loss >= 5.696, `затухание ${loss} дБ меньше суммы потерь событий 2 и 3`);
   assert.ok(loss <= 6, `затухание ${loss} дБ вышло за ожидаемые 6 дБ`);
-  assert.equal(fiberVerdict(real, 0.35).verdict, "не годен");
+  assert.equal(fiberVerdict(real, 0.35, { endEventLoss: "include" }).verdict, "не годен");
 });
