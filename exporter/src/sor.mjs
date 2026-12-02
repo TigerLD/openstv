@@ -261,10 +261,18 @@ export function parseSor(buffer) {
 
 export function summarize(sor, name = "") {
   const ev = sor.events.events;
-  const instrumentTotal =
+  const rawInstrumentTotal =
     sor.events?.summary && Number.isFinite(sor.events.summary.totalLossDb)
       ? sor.events.summary.totalLossDb
       : null;
+  // Some instruments write a zero summary (lossStart == lossEnd == 0) when no
+  // loss window was measured. A zero-length window plus a zero total means
+  // "not set", not "0 dB"; the report then falls back to the event calculation.
+  const stored = sor.events?.summary ?? {};
+  const emptyWindow =
+    rawInstrumentTotal === 0 &&
+    Number(stored.lossStartM) === Number(stored.lossEndM);
+  const instrumentTotal = emptyWindow ? null : rawInstrumentTotal;
   const computedTotal = ev.length
     ? Number(ev.filter((e) => e.distanceM > 1).reduce((a, e) => a + (e.spliceLossDb ?? 0), 0).toFixed(3))
     : 0;
