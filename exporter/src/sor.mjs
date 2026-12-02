@@ -133,19 +133,26 @@ function parseKeyEvents(r, block, fxd, format) {
   const events = [];
   // distance is time-of-flight in 0.1 ns units
   const distFactorKm = 1e-4 * SOL_KM_PER_US / fxd.indexOfRefraction;
+  // 32700 means "not set" in several instruments: 32.700 dB for a splice loss
+  // or dB/km for a slope. It must stay unknown, not become a huge number.
+  const UNDEFINED_RAW = 32700;
+  const fromRaw = (raw) => (raw === UNDEFINED_RAW ? null : raw * 1e-3);
   for (let i = 0; i < n; i++) {
     if (r.remaining() < 22) throw new SorError(`KeyEvents: событие ${i + 1} обрезано`);
     const number = r.u16();
     const distanceRaw = r.u32();
-    const slope = r.i16() * 1e-3;
-    const spliceLoss = r.i16() * 1e-3;
+    const slopeRaw = r.i16();
+    const spliceRaw = r.i16();
     const reflectionLoss = r.i32() * 1e-3;
     const typeRaw = r.bytes(8).toString("latin1");
     const ev = {
       number,
+      distanceRaw,
       distanceM: distanceRaw * distFactorKm * 1000,
-      slopeDbPerKm: slope,
-      spliceLossDb: spliceLoss,
+      slopeDbPerKm: fromRaw(slopeRaw),
+      slopeRaw,
+      spliceLossDb: fromRaw(spliceRaw),
+      spliceLossRaw: spliceRaw,
       reflectionLossDb: reflectionLoss,
       typeRaw,
       type: decodeEventType(typeRaw),
@@ -259,7 +266,7 @@ export function summarize(sor, name = "") {
       ? sor.events.summary.totalLossDb
       : null;
   const computedTotal = ev.length
-    ? Number(ev.filter((e) => e.distanceM > 1).reduce((a, e) => a + e.spliceLossDb, 0).toFixed(3))
+    ? Number(ev.filter((e) => e.distanceM > 1).reduce((a, e) => a + (e.spliceLossDb ?? 0), 0).toFixed(3))
     : 0;
   return {
     file: name,

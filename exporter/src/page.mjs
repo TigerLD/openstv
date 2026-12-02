@@ -520,6 +520,7 @@ var pendingEdits = [];
 var CH = { w: 1000, h: 340, l: 62, r: 18, t: 18, b: 36 };
 
 function fmtKm(m) { return (m / 1000).toFixed(3); }
+function dbText(v, digits) { return v == null ? "—" : Number(v).toFixed(digits); }
 
 function viewRange() {
   var maxM = view.data.rangeM || 1;
@@ -761,9 +762,9 @@ function fillEventForm(ev) {
   selEvent = ev ? ev.number : null;
   if (ev) {
     $("#evDist").value = fmtKm(ev.distanceM);
-    $("#evLoss").value = ev.spliceLossDb.toFixed(3);
-    $("#evRefl").value = ev.reflectionLossDb.toFixed(1);
-    $("#evSlope").value = ev.slopeDbPerKm.toFixed(3);
+    $("#evLoss").value = ev.spliceLossDb == null ? "" : ev.spliceLossDb.toFixed(3);
+    $("#evRefl").value = ev.reflectionLossDb == null ? "" : ev.reflectionLossDb.toFixed(1);
+    $("#evSlope").value = ev.slopeDbPerKm == null ? "" : ev.slopeDbPerKm.toFixed(3);
     $("#evType").value = ev.reflectionLossDb < 0 ? "reflection" : "loss";
     $("#evComment").value = ev.comment || "";
     $("#evSel").textContent = "выбрано событие №" + ev.number;
@@ -839,9 +840,9 @@ function renderEvents(d) {
       eventIcon(ev) + " " + ev.type,
       ev.number,
       (ev.distanceM).toFixed(2),
-      ev.spliceLossDb.toFixed(3),
-      ev.reflectionLossDb.toFixed(3),
-      ev.slopeDbPerKm.toFixed(3),
+      ev.spliceLossDb == null ? "—" : ev.spliceLossDb.toFixed(3),
+      ev.reflectionLossDb == null ? "—" : ev.reflectionLossDb.toFixed(3),
+      ev.slopeDbPerKm == null ? "—" : ev.slopeDbPerKm.toFixed(3),
       ev.comment || ""
     ];
     cells.forEach(function (v, i) {
@@ -1228,7 +1229,7 @@ function buildPrintSection(d, withCursors) {
   et.appendChild(head);
   d.events.forEach(function (ev) {
     var tr = document.createElement("tr");
-    [ev.number, fmtKm(ev.distanceM), ev.type, ev.spliceLossDb.toFixed(3), ev.reflectionLossDb.toFixed(1), ev.slopeDbPerKm.toFixed(3), ev.comment || ""].forEach(function (v) {
+    [ev.number, fmtKm(ev.distanceM), ev.type, dbText(ev.spliceLossDb, 3), dbText(ev.reflectionLossDb, 1), dbText(ev.slopeDbPerKm, 3), ev.comment || ""].forEach(function (v) {
       var td = document.createElement("td");
       td.textContent = v;
       tr.appendChild(td);

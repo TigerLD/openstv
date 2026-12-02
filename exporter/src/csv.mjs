@@ -1,5 +1,6 @@
 // CSV export (semicolon, UTF-8 BOM) for Russian Excel.
 import { writeFileSync } from "node:fs";
+import { numberOrDash } from "./format.mjs";
 
 const esc = (v) => {
   const s = v === null || v === undefined ? "" : String(v);
@@ -31,9 +32,9 @@ export function eventsCsv(models) {
         e.number,
         escText(e.type),
         (e.distanceM / 1000).toFixed(6),
-        e.spliceLossDb.toFixed(3),
-        e.reflectionLossDb.toFixed(3),
-        e.slopeDbPerKm.toFixed(3),
+        numberOrDash(e.spliceLossDb),
+        numberOrDash(e.reflectionLossDb),
+        numberOrDash(e.slopeDbPerKm),
         escText(e.comment),
       ].join(";"));
     }

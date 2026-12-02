@@ -3,7 +3,8 @@ import ExcelJS from "exceljs";
 import { renderTracePng } from "./chartpng.mjs";
 import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
 import { fiberLoss } from "./fiber.mjs";
-import { noticeText, reportNotices, summaryNotRecalculated, SUMMARY_STALE_TEXT } from "./notices.mjs";
+import { SUMMARY_STALE_TEXT, noticeText, reportNotices, summaryNotRecalculated } from "./notices.mjs";
+import { DASH } from "./format.mjs";
 
 const THIN = { style: "thin", color: { argb: "FF9E9E9E" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
@@ -86,9 +87,9 @@ function addEvents(ws, model) {
       e.number,
       e.type,
       +(e.distanceM / 1000).toFixed(6),
-      +e.spliceLossDb.toFixed(3),
-      +e.reflectionLossDb.toFixed(3),
-      +e.slopeDbPerKm.toFixed(3),
+      e.spliceLossDb == null ? DASH : +e.spliceLossDb.toFixed(3),
+      e.reflectionLossDb == null ? DASH : +e.reflectionLossDb.toFixed(3),
+      e.slopeDbPerKm == null ? DASH : +e.slopeDbPerKm.toFixed(3),
       e.comment,
     ]);
     row.eachCell((cell, col) => {
@@ -179,9 +180,9 @@ function addEventSummarySheet(wb, models) {
         e.number,
         e.type,
         +(e.distanceM / 1000).toFixed(6),
-        +e.spliceLossDb.toFixed(3),
-        +e.reflectionLossDb.toFixed(3),
-        +e.slopeDbPerKm.toFixed(3),
+        e.spliceLossDb == null ? DASH : +e.spliceLossDb.toFixed(3),
+        e.reflectionLossDb == null ? DASH : +e.reflectionLossDb.toFixed(3),
+        e.slopeDbPerKm == null ? DASH : +e.slopeDbPerKm.toFixed(3),
         e.comment,
       ]);
       row.eachCell((cell, col) => {
