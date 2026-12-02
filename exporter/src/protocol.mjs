@@ -3,6 +3,7 @@
 // to PDF without any external assets.
 import { writeFileSync } from "node:fs";
 import { fiberVerdict } from "./fiber.mjs";
+import { DASH } from "./format.mjs";
 import { reportNotices } from "./notices.mjs";
 
 const KINDS = {
@@ -130,8 +131,8 @@ export function buildProtocol(models, opts = {}) {
     ? models.map((m, i) => {
         const evRows = m.events.map((e) => `<tr>
 <td>${e.number}</td><td>${(e.distanceM / 1000).toFixed(3)}</td><td>${esc(e.type)}</td>
-<td>${e.spliceLossDb.toFixed(2)}</td><td>${e.reflectionLossDb.toFixed(1)}</td>
-<td>${e.slopeDbPerKm.toFixed(3)}</td><td>${esc(e.comment)}</td></tr>`).join("");
+<td>${e.spliceLossDb == null ? DASH : e.spliceLossDb.toFixed(2)}</td><td>${e.reflectionLossDb == null ? DASH : e.reflectionLossDb.toFixed(1)}</td>
+<td>${e.slopeDbPerKm == null ? DASH : e.slopeDbPerKm.toFixed(3)}</td><td>${esc(e.comment)}</td></tr>`).join("");
         return `<section class="trace">
 <h3>${i + 1}. ${esc(m.file)}</h3>
 <div class="traceMeta">Дата измерения: ${esc(fmtDate(m.date))} · длина волны ${m.wavelengthNm} нм ·

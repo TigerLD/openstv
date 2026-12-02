@@ -45,3 +45,10 @@ test("the protocol still builds and does not print 32.700 as a loss", () => {
   assert.doesNotMatch(html, /32\.700/);
   assert.match(html, /требуется проверка|годен|не годен/);
 });
+
+test("the rd-6 event table prints a dash for unknown loss and slope", () => {
+  const html = buildProtocol([model], { kind: "rd-6", normPerKm: 0.35 });
+  assert.doesNotMatch(html, /32\.700/);
+  assert.match(html, /<td>—<\/td><td>-59\.9<\/td>/);
+  assert.match(html, /<td>-17\.2<\/td>\s*<td>—<\/td>/);
+});
