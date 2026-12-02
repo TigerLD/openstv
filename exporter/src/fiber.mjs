@@ -31,20 +31,21 @@ export function fiberLengthM(model) {
 }
 
 // Fibre loss from the origin to the far end: splice losses of every event plus
-// the fibre attenuation of each span (slope × length), the same rule as
-// spanLossDb(). The launch connector at the origin is excluded.
+// the fibre attenuation of each span. The slope stored on an event describes
+// the span that FOLLOWS it (up to the next event), so the span uses the
+// previous event's slope. The launch connector at the origin is excluded.
 export function fiberComputedLossDb(model) {
   const end = fiberEndEvent(model);
   if (!end) return null;
+  const events = sortedEvents(model).filter((e) => e.distanceM <= end.distanceM + 1e-6);
   let total = 0;
-  let previousM = 0;
-  for (const event of sortedEvents(model)) {
-    if (event.distanceM > end.distanceM + 1e-6) break;
-    const lengthKm = Math.max(0, event.distanceM - previousM) / 1000;
-    if (event.distanceM > 1) {
-      total += (Number(event.spliceLossDb) || 0) + (Number(event.slopeDbPerKm) || 0) * lengthKm;
-    }
-    previousM = Math.max(previousM, event.distanceM);
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i];
+    if (event.distanceM > 1) total += Number(event.spliceLossDb) || 0;
+    const next = events[i + 1];
+    if (!next || event.slopeDbPerKm == null) continue;
+    const lengthKm = Math.max(0, next.distanceM - event.distanceM) / 1000;
+    total += event.slopeDbPerKm * lengthKm;
   }
   return Number(total.toFixed(6));
 }

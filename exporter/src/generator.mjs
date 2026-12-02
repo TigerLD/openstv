@@ -164,6 +164,10 @@ export function createSor(opts = {}) {
     raw[i] = toRaw(level);
   }
 
+  // Real instruments record the launch connector as event 1 at 0 m, and its
+  // slope describes the first span. Without it the first span has no slope and
+  // the fibre attenuation would be understated. Only add it when the caller did
+  // not already define an event at the origin.
   const events = userEvents.map((ev, i) => ({
     number: i + 1,
     distanceM: ev.distanceM,
@@ -173,6 +177,20 @@ export function createSor(opts = {}) {
     typeRaw: (ev.reflectionLossDb ?? -55) < 0 ? "1FFFFFLS" : "0FFFFFLS",
     comment: ev.comment ?? "",
   }));
+  if (!events.length || events[0].distanceM > 1) {
+    events.unshift({
+      number: 1,
+      distanceM: 0,
+      slopeDbPerKm,
+      spliceLossDb: 0,
+      reflectionLossDb: -55,
+      typeRaw: "1FFFFFLS",
+      comment: "",
+    });
+    events.forEach((ev, i) => {
+      ev.number = i + 1;
+    });
+  }
 
   const now = opts.date instanceof Date ? opts.date : new Date();
   const blocks = [

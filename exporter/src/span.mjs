@@ -78,7 +78,9 @@ export function eventConditionLabel(condition) {
 }
 
 // Loss between two events: splice loss of every event after A up to B plus the
-// fibre attenuation of each span in between (slope × length).
+// fibre attenuation of each span in between. The slope belongs to the span
+// AFTER the event, so a span uses the previous event's slope; an undefined
+// slope (32700 in the file) adds nothing.
 export function spanLossDb(model, eventA, eventB) {
   const events = model.events.slice().sort((a, b) => a.distanceM - b.distanceM);
   const indexA = events.indexOf(eventA);
@@ -88,8 +90,10 @@ export function spanLossDb(model, eventA, eventB) {
   for (let i = indexA + 1; i <= indexB; i++) {
     const event = events[i];
     const previous = events[i - 1];
+    total += Number(event.spliceLossDb) || 0;
+    if (previous.slopeDbPerKm == null) continue;
     const lengthKm = Math.max(0, event.distanceM - previous.distanceM) / 1000;
-    total += event.spliceLossDb + event.slopeDbPerKm * lengthKm;
+    total += previous.slopeDbPerKm * lengthKm;
   }
   return total;
 }
