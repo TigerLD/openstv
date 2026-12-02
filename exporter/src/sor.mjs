@@ -45,20 +45,21 @@ class Reader {
 // Block layout is handled by blocks.mjs so the parser and writer share one
 // interpretation of the Map table.
 
-function parseGenParams(r, block) {
+function parseGenParams(r, block, format) {
   r.seek(block.dataStart).setLimit(block.start + block.size);
   const g = {};
   g.language = r.bytes(2).toString("latin1").replace(/\0/g, "");
   g.cableId = r.cstr();
   g.fiberId = r.cstr();
-  g.fiberTypeRaw = r.u16();
+  // v1 has no fibre type field: wavelength follows fiber ID directly.
+  if (format === 2) g.fiberTypeRaw = r.u16();
   g.wavelengthRaw = r.u16();
   g.locationA = r.cstr();
   g.locationB = r.cstr();
   g.cableCodeFiberType = r.cstr();
   g.buildCondition = r.bytes(2).toString("latin1").replace(/\0/g, "");
   g.userOffset = r.i32();
-  g.userOffsetDistance = r.i32();
+  if (format === 2) g.userOffsetDistance = r.i32();
   g.operator = r.cstr();
   g.comment = r.pos < block.start + block.size ? r.cstr() : "";
   // Instrument writes wavelength in nm here (1310), despite SR-4731 saying 0.1 nm.
@@ -234,7 +235,7 @@ export function parseSor(buffer) {
     if (!blocks.FxdParams) throw new SorError("не SOR: блок FxdParams не найден");
 
     const r = new Reader(buf, 0);
-    const gen = blocks.GenParams ? parseGenParams(r, blocks.GenParams) : null;
+    const gen = blocks.GenParams ? parseGenParams(r, blocks.GenParams, format) : null;
     const sup = blocks.SupParams ? parseSupParams(r, blocks.SupParams) : null;
     const fxd = parseFxdParams(r, blocks.FxdParams, format);
     const keyEvents = blocks.KeyEvents ? parseKeyEvents(r, blocks.KeyEvents, fxd, format) : { count: 0, events: [], summary: {} };

@@ -35,58 +35,64 @@ function readCstrAt(buf, p) {
   return { text: buf.toString("latin1", start, p), next: p + 1 };
 }
 
-function readMap2(buf, p0) {
+function readTable(buf, p0, format) {
   let p = p0;
-  if (p + 8 > buf.length) throw new SorError("Map: заголовок обрезан");
+  if (p + 8 > buf.length) throw new SorError("таблица блоков: заголовок обрезан");
   const version = buf.readUInt16LE(p); p += 2;
   const mapSize = buf.readUInt32LE(p); p += 4;
   const count = buf.readUInt16LE(p); p += 2;
   if (mapSize < 12 || mapSize > buf.length) {
-    throw new SorError(`Map: некорректный размер ${mapSize}`);
+    throw new SorError(`таблица блоков: некорректный размер ${mapSize}`);
   }
   if (count < 1 || count > MAX_BLOCKS + 1) {
-    throw new SorError(`Map: некорректное число блоков ${count}`);
+    throw new SorError(`таблица блоков: некорректное число блоков ${count}`);
   }
   const entries = [];
   for (let i = 0; i < count - 1; i++) {
     const name = readCstrAt(buf, p);
     p = name.next;
-    if (p + 6 > buf.length) throw new SorError("Map: таблица блоков обрезана");
+    if (p + 6 > buf.length) throw new SorError("таблица блоков обрезана");
     const blockVersion = buf.readUInt16LE(p); p += 2;
     const size = buf.readUInt32LE(p); p += 4;
-    if (!name.text) throw new SorError("Map: пустое имя блока");
-    if (size < name.text.length + 1) throw new SorError(`Map: блок ${name.text} короче своего имени`);
-    if (size > buf.length) throw new SorError(`Map: блок ${name.text} больше файла`);
+    if (!name.text) throw new SorError("таблица блоков: пустое имя блока");
+    if (format === 2 && size < name.text.length + 1) {
+      throw new SorError(`таблица блоков: блок ${name.text} короче своего имени`);
+    }
+    if (size > buf.length) throw new SorError(`таблица блоков: блок ${name.text} больше файла`);
     entries.push({ name: name.text, version: blockVersion, size });
   }
   const blocks = [];
-  if (p > mapSize) throw new SorError("Map: таблица блоков выходит за размер Map");
+  if (p > mapSize) throw new SorError("таблица блоков выходит за объявленный размер");
   let off = mapSize;
   for (const e of entries) {
-    if (e.size > buf.length - off) throw new SorError(`Map: блок ${e.name} выходит за конец файла`);
+    if (e.size > buf.length - off) throw new SorError(`таблица блоков: блок ${e.name} выходит за конец файла`);
+    // v2 stores the block name inside the body; v1 has a table entry only and
+    // the body starts with the first field.
+    const nameBytes = format === 2 ? e.name.length + 1 : 0;
     blocks.push({
       ...e,
       start: off,
-      dataStart: off + e.name.length + 1,
+      dataStart: off + nameBytes,
       body: buf.subarray(off, off + e.size),
     });
     off += e.size;
   }
-  return { format: 2, version, mapSize, mapEnd: p, blocks };
+  return { format, version, mapSize, mapEnd: p, blocks };
 }
 
-// v2 files start with a "Map" block. Bellcore 1.0 files have no Map and no
-// block sizes; they need a separate reader that has not been verified against
-// a real v1 sample, so they are rejected instead of being guessed.
+// v2 files start with a "Map" block. v1 files (Bellcore 1.0) start with the
+// format version number (100) followed by the same table layout, but without a
+// Map body and without block names inside the bodies. Both are read here; only
+// v2 can be written back.
 export function readBlockTable(buf) {
   try {
     const head = readCstrAt(buf, 0);
-    if (head.text !== "Map") {
-      throw new SorError(
-        `SOR v1 (${head.text}) не поддерживается: нет блока Map; нужен образец v1 для проверки`
-      );
+    if (head.text === "Map") return readTable(buf, head.next, 2);
+    if (buf.length >= 8) {
+      const version = buf.readUInt16LE(0);
+      if (version >= 100 && version < 200) return readTable(buf, 0, 1);
     }
-    return readMap2(buf, head.next);
+    throw new SorError("неизвестный формат SOR: нет ни блока Map, ни таблицы v1");
   } catch (e) {
     if (e instanceof SorError) throw e;
     throw new SorError(`не удалось разобрать структуру файла: ${e.message}`);
