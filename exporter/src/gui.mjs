@@ -24,6 +24,7 @@ import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, u
 import { rankBackCandidates } from "./bidir.mjs";
 import { allowPath, isAllowed } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
+import { SUMMARY_STALE_TEXT, summaryNotRecalculated } from "./notices.mjs";
 import { PAGE } from "./page.mjs";
 
 const VERSION = "1.3.4";
@@ -216,6 +217,9 @@ function tracePayload(rawFile) {
     otdrSerial: model.sup.otdrSerial,
     module: model.sup.module,
     software: model.sup.software,
+    other: model.sup.other,
+    summaryStale: summaryNotRecalculated(model),
+    summaryNotice: SUMMARY_STALE_TEXT,
     checksumOk: model.checksumOk,
   };
   return {

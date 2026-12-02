@@ -236,6 +236,7 @@ export const PAGE = `<!doctype html>
           <th class="r">Потери, дБ</th><th class="r">Отражение, дБ</th><th class="r">Затухание, дБ/км</th><th>Комментарий</th>
         </tr></thead><tbody id="vEvents"></tbody></table>
       </div>
+      <div id="vEventsNote" style="display:none;color:#b00020;font-size:8.5pt;padding:4px 2px"></div>
     </div>
   </section>
 
@@ -720,6 +721,7 @@ function renderParams(d) {
     ["Накоплений", p.numAverages],
     ["Время накопления", p.averagingTimeS ? p.averagingTimeS.toFixed(1) + " с" : "—"],
     ["Полные потери", d.summary && d.summary.totalLossDb > 0 ? d.summary.totalLossDb.toFixed(3) + " дБ" : "—"],
+    ["Сводка прибора", d.params.summaryStale ? d.params.summaryNotice : "приборная, события не правились"],
     ["Прибор", [p.supplier, p.otdr].filter(function (v) { return v && v.trim(); }).join(" ") || "—"],
     ["Серийный номер", p.otdrSerial || "—"],
     ["ПО", p.software || "—"],
@@ -801,7 +803,7 @@ async function applyEvent(action) {
     });
     log(
       "События сохранены: " + j.out + " · всего " + j.events +
-        (j.totalsPreserved ? " · сумма потерь оставлена приборной" : ""),
+        (j.totalsPreserved ? " · сводка прибора не пересчитана" : ""),
       "ok"
     );
     var keep = selEvent;
@@ -823,6 +825,14 @@ function eventIcon(ev) {
 function renderEvents(d) {
   var tb = $("#vEvents");
   tb.textContent = "";
+  var note = $("#vEventsNote");
+  if (d.params.summaryStale) {
+    note.textContent = d.params.summaryNotice;
+    note.style.display = "";
+  } else {
+    note.textContent = "";
+    note.style.display = "none";
+  }
   d.events.forEach(function (ev) {
     var tr = document.createElement("tr");
     var cells = [

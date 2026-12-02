@@ -14,6 +14,17 @@ export function isModified(model) {
   return modificationLine(model) !== null;
 }
 
+// Editing event losses changes the computed total but not the instrument
+// summary stored in the file. Reports must say so instead of silently showing
+// the instrument value as if it matched the edited table.
+export const SUMMARY_STALE_TEXT =
+  "Сводка прибора не пересчитана: значения потерь относятся к событиям до правки.";
+
+export function summaryNotRecalculated(model) {
+  const line = modificationLine(model);
+  return line !== null && /правка событий|правка потерь/i.test(line);
+}
+
 // The last "изменено OpenSTV ..." entry, so the report can name the operation.
 export function modificationLine(model) {
   const other = String(model?.sup?.other ?? "");
@@ -32,6 +43,9 @@ export function reportNotices(model) {
   const modified = modificationLine(model);
   if (modified) {
     notices.push({ kind: "modified", text: `Изменённая трасса: ${modified}` });
+  }
+  if (summaryNotRecalculated(model)) {
+    notices.push({ kind: "summary", text: SUMMARY_STALE_TEXT });
   }
   return notices;
 }

@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import { renderTracePng } from "./chartpng.mjs";
 import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
 import { fiberLoss } from "./fiber.mjs";
-import { noticeText, reportNotices } from "./notices.mjs";
+import { noticeText, reportNotices, summaryNotRecalculated, SUMMARY_STALE_TEXT } from "./notices.mjs";
 
 const THIN = { style: "thin", color: { argb: "FF9E9E9E" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
@@ -61,6 +61,7 @@ function addInfo(ws, model) {
     ["Общие потери, дБ", fl.mainDb == null
       ? "—"
       : `${fl.mainDb.toFixed(3)} (${fl.mainSource === "instrument" ? "прибор" : "расчёт"})`],
+    ["Сводка прибора", summaryNotRecalculated(model) ? SUMMARY_STALE_TEXT : "приборная, события не правились"],
     ["Рефлектометр", model.sup.otdr],
     ["Модуль", model.sup.module],
     ["Модуль S/N", model.sup.moduleSerial],

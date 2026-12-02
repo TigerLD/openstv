@@ -10,7 +10,7 @@ import { toModel } from "../exporter/src/model.mjs";
 import { rewriteSor, updateSor } from "../exporter/src/writer.mjs";
 import { buildProtocol } from "../exporter/src/protocol.mjs";
 import { buildWorkbook } from "../exporter/src/excel.mjs";
-import { isModified, isSimulated, modificationLine, reportNotices } from "../exporter/src/notices.mjs";
+import { isModified, isSimulated, modificationLine, reportNotices, summaryNotRecalculated } from "../exporter/src/notices.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const small = readFileSync(join(here, "fixtures", "small.sor"));
@@ -77,4 +77,27 @@ test("Excel carries the simulated-trace notice on the trace sheet", async () => 
   const values = [];
   wb.worksheets[0].eachRow((row) => row.eachCell((cell) => values.push(cell.value)));
   assert.ok(values.some((v) => typeof v === "string" && v.includes("СМОДЕЛИРОВАННАЯ ТРАССА")));
+});
+
+test("after an event-loss edit the reports say the instrument summary is stale", async () => {
+  const patched = rewriteSor(small, {
+    mark: { version: "1.3.4", date: "2026-12-01T00:00:00.000Z", operations: "правка событий" },
+  });
+  const model = toModel(parseSor(patched), "edited.sor");
+  assert.equal(summaryNotRecalculated(model), true);
+  assert.match(buildProtocol([model], { kind: "rd-4" }), /сводка прибора не пересчитана/i);
+
+  const wb = await buildWorkbook([model], { summary: false });
+  const values = [];
+  wb.worksheets[0].eachRow((row) => row.eachCell((cell) => values.push(cell.value)));
+  assert.ok(values.some((v) => typeof v === "string" && /сводка прибора не пересчитана/i.test(v)));
+});
+
+test("a crop does not claim the summary is stale", () => {
+  const patched = rewriteSor(small, {
+    mark: { version: "1.3.4", date: "2026-12-01T00:00:00.000Z", operations: "обрезка" },
+  });
+  const model = toModel(parseSor(patched), "cropped.sor");
+  assert.equal(summaryNotRecalculated(model), false);
+  assert.doesNotMatch(buildProtocol([model], { kind: "rd-4" }), /сводка прибора не пересчитана/i);
 });
