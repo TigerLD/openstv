@@ -125,6 +125,28 @@ function patchSup(data, mark) {
   return Buffer.concat(out);
 }
 
+// Replace selected SupParams values (supplier, serials, software) while leaving
+// every other field byte-identical. Used by the anonymiser and metadata edits.
+function patchSupValues(data, edits) {
+  const { fields, tail } = readSupFields(data);
+  let changed = false;
+  const out = [];
+  for (const field of fields) {
+    const original = data.subarray(field.start, field.end);
+    let bytes = original;
+    if (edits[field.name] !== undefined) {
+      const next = String(edits[field.name] ?? "");
+      if (next !== field.text) {
+        bytes = encodeField(next, original);
+        changed = true;
+      }
+    }
+    out.push(bytes, Buffer.from([0]));
+  }
+  out.push(tail);
+  return changed ? Buffer.concat(out) : null;
+}
+
 
 // Locate GenParams fields without rebuilding the block. Unedited fields keep
 // their original bytes, including their original encoding.
@@ -234,6 +256,11 @@ function updateSorUnsafe(buf, edits = {}) {
       if (!patched) return b;
       return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), patched]) };
     }
+    if (name === "SupParams" && edits.sup) {
+      const patched = patchSupValues(data, edits.sup);
+      if (!patched) return b;
+      return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), patched]) };
+    }
     return b;
   });
 
@@ -247,7 +274,7 @@ function updateSorUnsafe(buf, edits = {}) {
   }
 
   const result = assembleV2(parsed.version, blocks);
-  verifyRebuild(buf, result, new Set(["GenParams", "FxdParams", "Cksum"]));
+  verifyRebuild(buf, result, new Set(["GenParams", "FxdParams", "SupParams", "Cksum"]));
   return result;
 }
 
