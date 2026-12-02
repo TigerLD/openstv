@@ -323,6 +323,11 @@ async function handle(req, res, opts = {}) {
       }
       base = picked.length === 1 && firstIsDir ? resolve(picked[0]) : dirname(picked[0]);
     } else {
+      // Policy: a folder typed into the interface is an explicit user choice,
+      // the same as picking it in the dialog. Only that folder is added to the
+      // allowlist; every other path still needs its own choice. The request is
+      // accepted only with the per-instance token and from 127.0.0.1 (see the
+      // origin/host checks above), so the token is the outer boundary here.
       const dir = String(body.dir ?? "").trim();
       if (!dir) return sendJson(res, 400, { error: "не указана папка или файлы" });
       let st;

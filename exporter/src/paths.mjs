@@ -28,7 +28,11 @@ export function allowPath(allowed, p) {
 }
 
 export function isInside(root, abs) {
-  return abs === root || abs.startsWith(root + sep);
+  if (abs === root) return true;
+  // A filesystem root already ends with a separator ("C:\", "/"), so appending
+  // another one would build "C:\\" and never match a real child path.
+  const prefix = root.endsWith(sep) ? root : root + sep;
+  return abs.startsWith(prefix);
 }
 
 export function isAllowed(allowed, p) {

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { allowPath, isAllowed, normPath, realPath } from "../exporter/src/paths.mjs";
+import { allowPath, isAllowed, isInside, normPath, realPath } from "../exporter/src/paths.mjs";
 
 function makeTree() {
   const root = mkdtempSync(join(tmpdir(), "openstv-paths-"));
@@ -59,6 +59,16 @@ test("allowPath normalizes and extends the set", () => {
     assert.equal(isAllowed(set, join(allowed, "other.sor")), false, "a single file does not open its folder");
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("isInside treats the filesystem root as a prefix", () => {
+  const root = process.platform === "win32" ? "c:\\" : "/";
+  const inner = process.platform === "win32" ? "c:\\Work\\x.sor" : "/tmp/x.sor";
+  assert.equal(isInside(root, inner), true);
+  assert.equal(isInside(root, root), true);
+  if (process.platform === "win32") {
+    assert.equal(isInside("c:\\work", "c:\\work2\\x.sor"), false);
   }
 });
 
