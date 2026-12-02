@@ -23,8 +23,8 @@ OpenSTV — независимый проект. Он не связан с SORTr
 - Пакетно меняются импульс и время накопления; шаблон имени понимает `{EXT}`
   (`.SOR`).
 - Настройки: сетка графика и номера событий.
-- Сборка больше не содержит жёстких путей `C:\node` и `C:\OpenSTV`;
-  `makensis` ищется через `NSIS`, кэш, `PATH` и стандартную папку.
+- Сборка больше не содержит жёстких абсолютных путей; `makensis` ищется через
+  `NSIS`, кэш, `PATH` и стандартную папку.
 - Исправлено описание в `desktop/README.txt`: поддержка SOR v1 не
   заявляется, файлы без Map отклоняются.
 
@@ -323,9 +323,10 @@ openstv/
 # парсер и экспорт без сборки exe
 cd exporter
 npm install
-node .\cli.mjs inspect ..\samples\cross-1_032.sor
-node .\cli.mjs export --out ..\out\report.xlsx ..\samples
-node .\cli.mjs transform --out-dir ..\out\t --fiber-start 1 ..\samples
+# пути ниже — пример; подставьте свою папку с трассами
+node .\cli.mjs inspect ..\traces\sample.sor
+node .\cli.mjs export --out ..\out\report.xlsx ..\traces
+node .\cli.mjs transform --out-dir ..\out\t --fiber-start 1 ..\traces
 
 # сборка standalone exe (Node.js SEA)
 node .\build.mjs
