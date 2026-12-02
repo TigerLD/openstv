@@ -99,6 +99,11 @@ class Canvas {
     this.vline(x, y, y + h - 1, color);
     this.vline(x + w - 1, y, y + h - 1, color);
   }
+  fillRect(x, y, w, h, color) {
+    for (let yy = Math.round(y); yy < Math.round(y + h); yy++) {
+      for (let xx = Math.round(x); xx < Math.round(x + w); xx++) this.set(xx, yy, color);
+    }
+  }
   line(x1, y1, x2, y2, color) {
     x1 = Math.round(x1);
     y1 = Math.round(y1);
@@ -154,9 +159,22 @@ function niceRange(values) {
   return { min: min - pad, max: max + pad };
 }
 
+// Samples that define the vertical scale: the fibre itself, not the whole data
+// window. Noise after the far-end event would otherwise stretch the axis and
+// flatten the useful part. Without a known fibre length the whole window is used.
+export function scaleWindow(model) {
+  const trace = model.trace || [];
+  const n = trace.length;
+  const lengthM = Number(model.fiberLengthM);
+  const rangeM = Number(model.rangeM);
+  if (n === 0 || !(lengthM > 0) || !(rangeM > 0)) return trace;
+  const endIndex = Math.min(n - 1, Math.max(1, Math.ceil((lengthM / rangeM) * n)));
+  return trace.slice(0, endIndex);
+}
+
 /**
  * Render a reflectogram to PNG.
- * @param {object} model normalized trace model (trace, events, rangeM)
+ * @param {object} model normalized trace model (trace, events, rangeM, fiberLengthM)
  * @param {{width?:number,height?:number}} opts
  * @returns {Buffer}
  */
@@ -170,7 +188,7 @@ export function renderTracePng(model, opts = {}) {
   const trace = model.trace || [];
   if (trace.length < 2) return encodePng(width, height, canvas.px);
 
-  const { min, max } = niceRange(trace);
+  const { min, max } = niceRange(scaleWindow(model));
   const rangeM = model.rangeM || 1;
   const X = (m) => pad.l + (m / rangeM) * plotW;
   const Y = (v) => pad.t + ((max - v) / (max - min)) * plotH;
@@ -192,23 +210,44 @@ export function renderTracePng(model, opts = {}) {
   }
   canvas.rect(pad.l, pad.t, plotW, plotH, FRAME);
 
-  // Trace (decimate to about two points per pixel column).
-  const step = Math.max(1, Math.floor(trace.length / (plotW * 2)));
+  // One vertical segment per pixel column, built from the minimum and maximum
+  // of every sample in that column. Plain sampling (every Nth point) silently
+  // drops a one-sample dip; the column envelope keeps it. The last point is
+  // part of the last column, so it is never lost either.
+  const n = trace.length;
   let prev = null;
-  for (let i = 0; i < trace.length; i += step) {
-    const px = pad.l + (i / (trace.length - 1)) * plotW;
-    const py = Y(trace[i]);
-    if (prev) canvas.line(prev[0], prev[1], px, py, TRACE);
-    prev = [px, py];
+  for (let col = 0; col < plotW; col++) {
+    const from = Math.floor((col * n) / plotW);
+    const to = Math.min(n - 1, Math.ceil(((col + 1) * n) / plotW) - 1);
+    if (to < from) continue;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = from; i <= to; i++) {
+      const v = trace[i];
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    const x = pad.l + col;
+    const yTop = Y(hi);
+    const yBottom = Y(lo);
+    canvas.vline(x, yTop, yBottom, TRACE);
+    if (prev) {
+      canvas.line(prev.x, prev.yTop, x, yTop, TRACE);
+      canvas.line(prev.x, prev.yBottom, x, yBottom, TRACE);
+    }
+    prev = { x, yTop, yBottom };
   }
 
-  // Event marks.
-  for (const ev of model.events || []) {
-    if (ev.distanceM < 0 || ev.distanceM > rangeM) continue;
+  // Event marks: a dashed vertical line through the plot plus the event number.
+  (model.events || []).forEach((ev, index) => {
+    if (ev.distanceM < 0 || ev.distanceM > rangeM) return;
     const x = X(ev.distanceM);
-    canvas.vline(x, pad.t + 2, pad.t + 12, EVENT);
-    canvas.vline(x, pad.t + plotH - 12, pad.t + plotH - 2, EVENT);
-  }
+    for (let y = pad.t + 2; y <= pad.t + plotH - 2; y += 3) canvas.set(x, y, EVENT);
+    const label = String(ev.number ?? index + 1);
+    const labelX = Math.min(x + 3, width - pad.r - label.length * 8);
+    canvas.fillRect(labelX - 2, pad.t + 1, label.length * 8 + 2, 12, [255, 255, 255]);
+    canvas.text(label, labelX, pad.t + 3, 2, EVENT);
+  });
 
   return encodePng(width, height, canvas.px);
 }
