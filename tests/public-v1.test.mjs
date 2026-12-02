@@ -1,10 +1,11 @@
-// Public Bellcore 1.0 samples from pyOTDR (GPL-3.0, see fixtures-public/README.md).
-// Reference values below are pyOTDR's own dumps for the same files; a v1 body
-// starts with the first field and has no block name, and the file has a block
-// table but no Map block.
+// Public Bellcore 1.0 samples from pyOTDR (GPL-3.0). They are not committed:
+// download them into fixtures-public/ as described in its README. Reference
+// values below are pyOTDR's own dumps for the same files; a v1 body starts with
+// the first field and has no block name, and the file has a block table but no
+// Map block.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -59,7 +60,12 @@ const cases = [
 ];
 
 for (const item of cases) {
-  test(`v1 ${item.file}: table has no Map block, format version 100`, () => {
+  const samplePath = join(dir, item.file);
+  const skip = existsSync(samplePath)
+    ? false
+    : `нет ${item.file}: скачайте образец pyOTDR в tests/fixtures-public (GPL-3.0)`;
+
+  test(`v1 ${item.file}: table has no Map block, format version 100`, { skip }, () => {
     const table = readBlockTable(load(item.file));
     assert.equal(table.format, 1);
     assert.equal(table.version, 100);
@@ -68,7 +74,7 @@ for (const item of cases) {
     assert.equal(table.blocks[0].body.toString("latin1", 0, 2), "EN");
   });
 
-  test(`v1 ${item.file}: CRC and trace parameters match pyOTDR`, () => {
+  test(`v1 ${item.file}: CRC and trace parameters match pyOTDR`, { skip }, () => {
     const sor = parseSor(load(item.file));
     assert.equal(sor.checksum.stored, item.checksum);
     assert.equal(sor.checksum.match, true);
@@ -82,7 +88,7 @@ for (const item of cases) {
     assert.equal(sor.data.n, item.points);
   });
 
-  test(`v1 ${item.file}: passengers and summary match pyOTDR`, () => {
+  test(`v1 ${item.file}: passengers and summary match pyOTDR`, { skip }, () => {
     const sor = parseSor(load(item.file));
     assert.equal(sor.gen.cableId, item.gen.cableId);
     assert.equal(sor.gen.fiberId, item.gen.fiberId);
@@ -94,7 +100,7 @@ for (const item of cases) {
     assert.equal((sor.events.summary.lossEndM / 1000).toFixed(3), item.summary.lossEndKm);
   });
 
-  test(`v1 ${item.file}: every event matches the pyOTDR dump`, () => {
+  test(`v1 ${item.file}: every event matches the pyOTDR dump`, { skip }, () => {
     const sor = parseSor(load(item.file));
     assert.equal(sor.events.events.length, item.events.length);
     sor.events.events.forEach((e, i) => {
@@ -107,7 +113,7 @@ for (const item of cases) {
     });
   });
 
-  test(`v1 ${item.file}: writing is still refused`, () => {
+  test(`v1 ${item.file}: writing is still refused`, { skip }, () => {
     assert.throws(
       () => updateSor(load(item.file), {}),
       (e) => e instanceof SorError && /v1/.test(e.message)

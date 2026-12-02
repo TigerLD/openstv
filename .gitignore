@@ -17,6 +17,8 @@ research/
 # Образцы трасс: могут содержать данные заказчика
 samples/*
 !samples/lengths.csv
+# Публичные v1-образцы pyOTDR (GPL-3.0) не коммитятся; см. tests/fixtures-public/README.md
+tests/fixtures-public/*.sor
 
 # Локальные настройки и секреты
 exporter/.npmrc
