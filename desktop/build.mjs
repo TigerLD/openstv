@@ -12,7 +12,7 @@
 // because it deletes the unpacked files on every launch (see notes/07).
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 const here = import.meta.dirname;
@@ -119,6 +119,8 @@ if (linuxMode) {
     console.error(`packaging failed: no AppImage/deb in ${outDir}`);
     process.exit(1);
   }
+  // On a fresh checkout (CI) dist/ does not exist yet.
+  mkdirSync(distDir, { recursive: true });
   for (const file of artifacts) copyFileSync(join(outDir, file), join(distDir, file));
   console.log(`done: ${artifacts.map((f) => join(distDir, f)).join(", ")} (version ${version})`);
   process.exit(0);
