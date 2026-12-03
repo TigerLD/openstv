@@ -22,6 +22,18 @@ jobs:
       - run: npm ci --prefix exporter --ignore-scripts --no-audit --no-fund
       - run: npm audit --prefix exporter --omit=dev --audit-level=high
       - run: node tests/make-fixtures.mjs
+      # Public Bellcore 1.0 traces for the v1 reader. They are GPL-3.0, so they
+      # are downloaded on CI instead of being committed; locally the test skips
+      # when the files are absent.
+      - name: Download public SOR v1 samples (GPL-3.0, not committed)
+        shell: bash
+        run: |
+          mkdir -p tests/fixtures-public
+          curl -fsSL https://raw.githubusercontent.com/sid5432/pyOTDR/master/data/demo_ab.sor \
+            -o tests/fixtures-public/demo_ab.sor
+          curl -fsSL https://raw.githubusercontent.com/sid5432/pyOTDR/master/data/M200_Sample_005_S13.sor \
+            -o tests/fixtures-public/M200_Sample_005_S13.sor
+          ls -l tests/fixtures-public
       - run: npm test
 
   build-windows:
@@ -51,3 +63,29 @@ jobs:
             exporter/dist/OpenSTV.exe
             exporter/dist/OpenSTV-cli.exe
             exporter/dist/SHA256SUMS.txt
+
+  build-linux:
+    name: build Linux AppImage and deb
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --prefix desktop --no-audit --no-fund
+      - run: node desktop/build.mjs --linux
+      - name: SHA-256
+        run: |
+          cd desktop/dist
+          sha256sum *.AppImage *.deb > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenSTV-linux
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/SHA256SUMS.txt
