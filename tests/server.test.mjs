@@ -297,3 +297,53 @@ test("trace results never overwrite a previous file or leave the chosen folder",
   assert.equal(empty.status, 400);
   assert.match((await empty.json()).error, /не указан файл/);
 });
+
+test("browse uses the native dialogs injected by the desktop shell", async (t) => {
+  const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+  const picked = join(fixtures, "small.sor");
+  const calls = [];
+  const dialogs = {
+    pickFolder: async (title, initial) => {
+      calls.push(["folder", title, initial]);
+      return fixtures;
+    },
+    pickOpenFile: async (title, initial, filter, multiselect) => {
+      calls.push(["open", title, initial, filter, multiselect]);
+      return multiselect ? `${picked}\n${picked}` : picked;
+    },
+    pickSaveFile: async (title, initial, filter) => {
+      calls.push(["save", title, initial, filter]);
+      return join(fixtures, "out.xlsx");
+    },
+  };
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", dialogs });
+  t.after(close);
+  const base = new URL(url).origin;
+  const post = (path, body) =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-openstv-token": token },
+      body: JSON.stringify(body),
+    });
+
+  const folder = await post("/api/browse", { kind: "dir", title: "Выбор папки", default: fixtures }).then((r) => r.json());
+  assert.equal(folder.path, fixtures);
+
+  const files = await post("/api/browse", { kind: "files" }).then((r) => r.json());
+  assert.deepEqual(files.paths, [picked, picked]);
+
+  const one = await post("/api/browse", { kind: "open" }).then((r) => r.json());
+  assert.equal(one.path, picked);
+
+  const saved = await post("/api/browse", { kind: "save", default: "report.xlsx" }).then((r) => r.json());
+  assert.equal(saved.path, join(fixtures, "out.xlsx"));
+
+  assert.deepEqual(calls.map((c) => c[0]), ["folder", "open", "open", "save"]);
+  assert.equal(calls[1][4], true, "files asks for multiselect");
+  assert.equal(calls[2][4], false, "open asks for one file");
+  assert.match(calls[2][3], /\*\.sor/, "the SOR filter reaches the native dialog");
+
+  // A path returned by the native dialog is trusted for later requests.
+  const trace = await post("/api/trace", { file: picked });
+  assert.equal(trace.status, 200);
+});
