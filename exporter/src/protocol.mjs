@@ -10,17 +10,17 @@ const KINDS = {
   "rd-4": {
     title: "ПРОТОКОЛ измерения затухания оптических волокон",
     subtitle: "ВОЛС-РД-4",
-    columns: ["№", "Волокно", "Длина, км", "Затухание, дБ", "Норма, дБ", "Заключение"],
+    columns: ["№", "Волокно", "Длина, км", "Затухание, дБ", "Нижняя, дБ", "Верхняя, дБ", "Норма, дБ", "Заключение"],
   },
   "rd-6": {
     title: "ПРОТОКОЛ рефлектометрических измерений",
     subtitle: "ВОЛС-РД-6",
-    columns: ["№", "Волокно", "Длина, км", "Событий", "Потери, дБ", "Норма, дБ", "Отражение, дБ", "Заключение"],
+    columns: ["№", "Волокно", "Длина, км", "Событий", "Потери, дБ", "Нижняя, дБ", "Верхняя, дБ", "Норма, дБ", "Отражение, дБ", "Заключение"],
   },
   "pte-8": {
     title: "ПРОТОКОЛ приёмки смонтированного участка ВОЛС",
     subtitle: "ВОЛС-ПТЭ-8",
-    columns: ["№", "Волокно", "Длина, км", "Затухание, дБ", "Норма, дБ", "Заключение"],
+    columns: ["№", "Волокно", "Длина, км", "Затухание, дБ", "Нижняя, дБ", "Верхняя, дБ", "Норма, дБ", "Заключение"],
   },
 };
 
@@ -109,6 +109,8 @@ export function buildProtocol(models, opts = {}) {
     const kmText = km == null ? "—" : km.toFixed(3);
     const loss = result.mainDb;
     const lossText = loss == null ? "—" : loss.toFixed(2);
+    const lowerText = result.lowerDb == null ? DASH : result.lowerDb.toFixed(2);
+    const upperText = result.upperDb == null ? DASH : result.upperDb.toFixed(2);
     const norm = result.normDb;
     const verdict = result.verdict;
     if (kind === "rd-6") {
@@ -116,13 +118,15 @@ export function buildProtocol(models, opts = {}) {
       rows.push(`<tr>
 <td>${i + 1}</td><td>${esc(m.gen.fiberId)}</td><td>${kmText}</td>
 <td>${m.events.length}</td><td>${lossText}</td>
+<td>${lowerText}</td><td>${upperText}</td>
 <td>${norm == null ? "—" : norm.toFixed(2)}</td>
 <td>${refl == null ? "—" : refl.toFixed(1)}</td>
 <td>${verdict}</td></tr>`);
     } else {
       rows.push(`<tr>
 <td>${i + 1}</td><td>${esc(m.gen.fiberId)}</td><td>${kmText}</td>
-<td>${lossText}</td><td>${norm == null ? "—" : norm.toFixed(2)}</td>
+<td>${lossText}</td><td>${lowerText}</td><td>${upperText}</td>
+<td>${norm == null ? "—" : norm.toFixed(2)}</td>
 <td>${verdict}</td></tr>`);
     }
   });
@@ -173,8 +177,15 @@ ${traceSvg(m)}
     (m) => fiberVerdict(m, null, { endEventLoss: opts.endEventLoss }).endEventLossPending
   );
   const endEventNote = endEventPending
-    ? " Настройка endEventLoss не задана: заключение по трассам, где есть потери конечного события, требует проверки."
+    ? " Настройка endEventLoss не задана: итог зависит от того, включать ли потери конечного события в бюджет."
     : "";
+  const verdictNotes = models
+    .map((m, i) => {
+      const r = fiberVerdict(m, normPerKm, { endEventLoss: opts.endEventLoss });
+      return r.reason ? `${i + 1}) ${r.reason}` : null;
+    })
+    .filter(Boolean)
+    .join("; ");
 
   const notices = [...new Set(models.flatMap((m) => reportNotices(m).map((n) => n.text)))];
   const noticeBlocks = notices
@@ -218,7 +229,8 @@ ${noticeBlocks}
   ? "Норма затухания не задана. Укажите её по действующему нормативному документу перед печатью."
   : `Норма затухания принята ${normPerKm.toFixed(2)} дБ/км; проверьте её по действующему документу.`}
 ${lossNote}
-<div class="note">Потери: ${lossValues}${endEventNote}</div></div>
+<div class="note">Потери: ${lossValues}${endEventNote}</div>
+${verdictNotes ? `<div class="note">Границы затухания: нижняя — без потерь конечного события, верхняя — с ними. Причина заключения: ${verdictNotes}.</div>` : ""}</div>
 ${details}
 ${signatures()}
 <div class="note">Сформировано OpenSTV. Проверка норм и подписи — на ответственности исполнителя.</div>

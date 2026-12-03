@@ -30,20 +30,39 @@ test("far-end event loss is exposed on its own", () => {
   assert.equal(loss.endEventLossChoice, null);
 });
 
-test("the verdict is withheld until endEventLoss is set", () => {
+test("the verdict is withheld until the norm sits between the bounds", () => {
   const result = fiberVerdict(model, 5);
   assert.equal(result.verdict, "требуется проверка");
   assert.match(result.reason, /потери конечного события/);
 });
 
-test("include and exclude give the two budgets", () => {
+test("include and exclude only change the displayed total, not the bounds", () => {
   const included = fiberVerdict(model, 5, { endEventLoss: "include" });
   assert.ok(Math.abs(included.mainDb - 5.922) < 1e-3);
-  assert.equal(included.verdict, "не годен");
+  assert.ok(Math.abs(included.lowerDb - 3.279) < 1e-3);
+  assert.ok(Math.abs(included.upperDb - 5.922) < 1e-3);
+  assert.equal(included.verdict, "требуется проверка");
 
   const excluded = fiberVerdict(model, 5, { endEventLoss: "exclude" });
   assert.ok(Math.abs(excluded.mainDb - 3.279) < 1e-3);
-  assert.equal(excluded.verdict, "годен");
+  assert.ok(Math.abs(excluded.lowerDb - 3.279) < 1e-3);
+  assert.ok(Math.abs(excluded.upperDb - 5.922) < 1e-3);
+  assert.equal(excluded.verdict, "требуется проверка");
+});
+
+test("the lower bound alone can reject the link even with endEventLoss excluded", () => {
+  const result = fiberVerdict(model, 0.35, { endEventLoss: "exclude" });
+  assert.ok(Math.abs(result.lowerDb - 3.279) < 1e-3);
+  assert.ok(result.normDb < 0.25, `норма ${result.normDb}`);
+  assert.equal(result.verdict, "не годен");
+  assert.match(result.reason, /нижняя граница 3\.28 дБ выше нормы 0\.25 дБ/);
+});
+
+test("the upper bound alone can pass the link", () => {
+  const result = fiberVerdict(model, 9);
+  assert.ok(Math.abs(result.upperDb - 5.922) < 1e-3);
+  assert.equal(result.verdict, "годен");
+  assert.match(result.reason, /верхняя граница 5\.92 дБ не выше нормы 6\.41 дБ/);
 });
 
 test("the protocol prints the far-end loss and asks for the setting", () => {
@@ -53,11 +72,20 @@ test("the protocol prints the far-end loss and asks for the setting", () => {
   assert.match(html, /требуется проверка/);
 });
 
-test("the protocol follows an explicit include setting", () => {
+test("the protocol shows both bounds and the reason for the verdict", () => {
+  const html = buildProtocol([model], { kind: "rd-4", normPerKm: 0.35 });
+  assert.match(html, /<th>Нижняя, дБ<\/th><th>Верхняя, дБ<\/th>/);
+  assert.match(html, /<td>5\.92<\/td><td>3\.28<\/td><td>5\.92<\/td>/);
+  assert.match(html, /Причина заключения: 1\) нижняя граница 3\.28 дБ выше нормы 0\.25 дБ/);
+  assert.match(html, /не годен/);
+});
+
+test("the protocol follows an explicit include setting for the total", () => {
   const html = buildProtocol([model], { kind: "rd-4", normPerKm: 5, endEventLoss: "include" });
   assert.match(html, /потери конечного события 2\.643 дБ \(включены в итог\)/);
   assert.doesNotMatch(html, /Настройка endEventLoss не задана/);
-  assert.match(html, /не годен/);
+  assert.match(html, /<td>5\.92<\/td><td>3\.28<\/td><td>5\.92<\/td>/);
+  assert.match(html, /требуется проверка/);
 });
 
 test("Excel lists the far-end loss with an undefined-total note", async () => {
