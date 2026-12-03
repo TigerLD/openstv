@@ -68,3 +68,20 @@ test("event distance uses one-way time of flight (no factor 2)", () => {
   // A factor of two would move the event by hundreds of metres.
   assert.ok(Math.abs(ev.distanceM - expected / 2) > 1);
 });
+
+test("an unterminated string at the block edge is reported in warnings", () => {
+  const buf = Buffer.from(readFileSync(fixtures[0].path));
+  const clean = parseSor(buf);
+  assert.deepEqual(clean.warnings, []);
+
+  const block = clean.blocks.SupParams;
+  const end = block.start + block.size;
+  assert.equal(buf[end - 1], 0, "the fixture terminates SupParams.other");
+  buf[end - 1] = 0x58; // 'X' instead of the final \0
+
+  const broken = parseSor(buf);
+  assert.equal(broken.sup.other.endsWith("X"), true, "the text is still returned");
+  assert.equal(broken.warnings.length, 1);
+  assert.match(broken.warnings[0], /SupParams\.other/);
+  assert.match(broken.warnings[0], /не завершена/);
+});

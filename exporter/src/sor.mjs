@@ -17,6 +17,7 @@ class Reader {
     this.buf = buf;
     this.pos = offset;
     this.limit = buf.length;
+    this.warnings = [];
   }
   seek(p) { this.pos = p; return this; }
   setLimit(p) { this.limit = Math.max(0, Math.min(p, this.buf.length)); return this; }
@@ -32,11 +33,17 @@ class Reader {
   u32() { this.need(4); const v = this.buf.readUInt32LE(this.pos); this.pos += 4; return v; }
   i32() { this.need(4); const v = this.buf.readInt32LE(this.pos); this.pos += 4; return v; }
   bytes(n) { this.need(n); const v = this.buf.subarray(this.pos, this.pos + n); this.pos += n; return v; }
-  cstr() {
+  cstr(field = "строка") {
     const start = this.pos;
     while (this.pos < this.limit && this.buf[this.pos] !== 0) this.pos++;
     const s = decodeField(this.buf.subarray(start, this.pos));
-    if (this.pos < this.limit) this.pos++;
+    if (this.pos < this.limit) {
+      this.pos++;
+    } else {
+      // The block ended without a terminator. The text is still returned, but
+      // the parse result records it instead of silently accepting the field.
+      this.warnings.push(`${field}: строка не завершена нулём до границы блока (смещение ${start})`);
+    }
     return s;
   }
   remaining() { return this.limit - this.pos; }
@@ -49,19 +56,19 @@ function parseGenParams(r, block, format) {
   r.seek(block.dataStart).setLimit(block.start + block.size);
   const g = {};
   g.language = r.bytes(2).toString("latin1").replace(/\0/g, "");
-  g.cableId = r.cstr();
-  g.fiberId = r.cstr();
+  g.cableId = r.cstr("GenParams.cableId");
+  g.fiberId = r.cstr("GenParams.fiberId");
   // v1 has no fibre type field: wavelength follows fiber ID directly.
   if (format === 2) g.fiberTypeRaw = r.u16();
   g.wavelengthRaw = r.u16();
-  g.locationA = r.cstr();
-  g.locationB = r.cstr();
-  g.cableCodeFiberType = r.cstr();
+  g.locationA = r.cstr("GenParams.locationA");
+  g.locationB = r.cstr("GenParams.locationB");
+  g.cableCodeFiberType = r.cstr("GenParams.cableCodeFiberType");
   g.buildCondition = r.bytes(2).toString("latin1").replace(/\0/g, "");
   g.userOffset = r.i32();
   if (format === 2) g.userOffsetDistance = r.i32();
-  g.operator = r.cstr();
-  g.comment = r.pos < block.start + block.size ? r.cstr() : "";
+  g.operator = r.cstr("GenParams.operator");
+  g.comment = r.pos < block.start + block.size ? r.cstr("GenParams.comment") : "";
   // Instrument writes wavelength in nm here (1310), despite SR-4731 saying 0.1 nm.
   g.wavelengthNm = g.wavelengthRaw >= 8000 ? g.wavelengthRaw / 10 : g.wavelengthRaw;
   return g;
@@ -70,13 +77,13 @@ function parseGenParams(r, block, format) {
 function parseSupParams(r, block) {
   r.seek(block.dataStart).setLimit(block.start + block.size);
   return {
-    supplier: r.cstr(),
-    otdr: r.cstr(),
-    otdrSerial: r.cstr(),
-    module: r.cstr(),
-    moduleSerial: r.cstr(),
-    software: r.cstr(),
-    other: r.cstr(),
+    supplier: r.cstr("SupParams.supplier"),
+    otdr: r.cstr("SupParams.otdr"),
+    otdrSerial: r.cstr("SupParams.otdrSerial"),
+    module: r.cstr("SupParams.module"),
+    moduleSerial: r.cstr("SupParams.moduleSerial"),
+    software: r.cstr("SupParams.software"),
+    other: r.cstr("SupParams.other"),
   };
 }
 
@@ -128,16 +135,22 @@ function parseFxdParams(r, block, format) {
   return f;
 }
 
+export const UNDEFINED_EVENT_RAW_VALUES = [32700, 32767];
+const UNDEFINED_EVENT_RAWS = new Set(UNDEFINED_EVENT_RAW_VALUES);
+
+// 32700 means "not set" in several instruments: 32.700 dB for a splice loss
+// or dB/km for a slope. 32767 is the i16 saturation value and means the same.
+// Both must stay unknown, not become a huge number.
+export function decodeEventValue(raw) {
+  return UNDEFINED_EVENT_RAWS.has(raw) ? null : raw * 1e-3;
+}
+
 function parseKeyEvents(r, block, fxd, format) {
   r.seek(block.dataStart).setLimit(block.start + block.size);
   const n = r.u16();
   const events = [];
   // distance is time-of-flight in 0.1 ns units
   const distFactorKm = 1e-4 * SOL_KM_PER_US / fxd.indexOfRefraction;
-  // 32700 means "not set" in several instruments: 32.700 dB for a splice loss
-  // or dB/km for a slope. It must stay unknown, not become a huge number.
-  const UNDEFINED_RAW = 32700;
-  const fromRaw = (raw) => (raw === UNDEFINED_RAW ? null : raw * 1e-3);
   for (let i = 0; i < n; i++) {
     if (r.remaining() < 22) throw new SorError(`KeyEvents: событие ${i + 1} обрезано`);
     const number = r.u16();
@@ -150,9 +163,9 @@ function parseKeyEvents(r, block, fxd, format) {
       number,
       distanceRaw,
       distanceM: distanceRaw * distFactorKm * 1000,
-      slopeDbPerKm: fromRaw(slopeRaw),
+      slopeDbPerKm: decodeEventValue(slopeRaw),
       slopeRaw,
-      spliceLossDb: fromRaw(spliceRaw),
+      spliceLossDb: decodeEventValue(spliceRaw),
       spliceLossRaw: spliceRaw,
       reflectionLossDb: reflectionLoss,
       typeRaw,
@@ -166,7 +179,7 @@ function parseKeyEvents(r, block, fxd, format) {
       ev.startOfNextM = r.u32() * distFactorKm * 1000;
       ev.peakM = r.u32() * distFactorKm * 1000;
     }
-    ev.comment = r.cstr();
+    ev.comment = r.cstr(`KeyEvents[${i + 1}].comment`);
     events.push(ev);
   }
   const summary = {};
@@ -253,7 +266,7 @@ export function parseSor(buffer) {
       }
     }
 
-    return { format, map, gen, sup, fxd, events: keyEvents, data, checksum, blocks };
+    return { format, map, gen, sup, fxd, events: keyEvents, data, checksum, blocks, warnings: r.warnings };
   } catch (e) {
     if (e instanceof SorError) throw e;
     throw new SorError(`не удалось разобрать SOR: ${e.message}`);

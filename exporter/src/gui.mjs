@@ -940,8 +940,9 @@ async function handle(req, res, opts = {}) {
     const out = String(body.out ?? "").trim() ||
       join(resolve(files[0] ?? ".").replace(/[\\/][^\\/]+$/, ""), "protocol.html");
     if (!isAllowed(opts.allowed, dirname(resolve(out)))) return denyPath(res);
+    let saved;
     try {
-      writeProtocol(out, models, {
+      saved = writeProtocol(out, models, {
         kind: body.kind,
         org: body.org,
         object: body.object,
@@ -953,7 +954,7 @@ async function handle(req, res, opts = {}) {
     } catch (e) {
       return sendJson(res, 400, { error: `не удалось создать протокол: ${e.message}` });
     }
-    return sendJson(res, 200, { out, traces: models.length });
+    return sendJson(res, 200, { out: saved, traces: models.length });
   }
 
   if (req.method === "POST" && url.pathname === "/api/create") {

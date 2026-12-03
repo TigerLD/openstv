@@ -1,7 +1,7 @@
 // Printable measurement protocols for fibre-optic links (RD 45.156-2000 style).
 // Output is a self-contained HTML file that opens in Word/LibreOffice and prints
 // to PDF without any external assets.
-import { writeFileSync } from "node:fs";
+import { writeFileExclusive } from "./paths.mjs";
 import { fiberVerdict } from "./fiber.mjs";
 import { DASH } from "./format.mjs";
 import { reportNotices } from "./notices.mjs";
@@ -239,6 +239,5 @@ ${signatures()}
 
 export function writeProtocol(path, models, opts = {}) {
   const html = buildProtocol(models, opts);
-  writeFileSync(path, html, "utf8");
-  return path;
+  return writeFileExclusive(path, html, "utf8");
 }

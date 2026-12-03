@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parseSor } from "../exporter/src/sor.mjs";
+import { decodeEventValue, parseSor } from "../exporter/src/sor.mjs";
 import { toModel } from "../exporter/src/model.mjs";
 import { eventsCsv } from "../exporter/src/csv.mjs";
 import { buildWorkbook } from "../exporter/src/excel.mjs";
@@ -22,6 +22,13 @@ test("32700 in event 1 loss and event 3 slope is unknown, not 32.700", () => {
   assert.equal(sor.events.events[2].slopeDbPerKm, null);
   assert.equal(sor.events.events[2].slopeRaw, 32700);
   assert.equal(sor.events.events[1].spliceLossDb, 3.053);
+});
+
+test("both undefined raw values (32700 and i16 saturation 32767) are unknown", () => {
+  assert.equal(decodeEventValue(32700), null);
+  assert.equal(decodeEventValue(32767), null);
+  assert.equal(decodeEventValue(32766), 32.766);
+  assert.equal(decodeEventValue(0), 0);
 });
 
 test("unknown event values are printed as a dash in CSV", () => {

@@ -1,6 +1,7 @@
 // Excel export (xlsx) for one or many OTDR traces.
 import ExcelJS from "exceljs";
 import { renderTracePng } from "./chartpng.mjs";
+import { writeFileExclusive } from "./paths.mjs";
 import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
 import { fiberLoss } from "./fiber.mjs";
 import { SUMMARY_STALE_TEXT, noticeText, reportNotices, summaryNotRecalculated } from "./notices.mjs";
@@ -271,8 +272,8 @@ export async function buildWorkbook(models, { summary = true } = {}) {
 
 export async function writeWorkbook(path, models, opts) {
   const wb = await buildWorkbook(models, opts);
-  await wb.xlsx.writeFile(path);
-  return path;
+  const buf = await wb.xlsx.writeBuffer();
+  return writeFileExclusive(path, Buffer.from(buf));
 }
 
 // Loss between two events selected by number, type, distance or range,
@@ -322,6 +323,6 @@ export async function writeSpanReport(path, models, { eventA = 1, eventB = 2 } =
     row.eachCell((cell) => (cell.border = BORDER));
   }
   ws.views = [{ state: "frozen", ySplit: 3 }];
-  await wb.xlsx.writeFile(path);
-  return path;
+  const buf = await wb.xlsx.writeBuffer();
+  return writeFileExclusive(path, Buffer.from(buf));
 }

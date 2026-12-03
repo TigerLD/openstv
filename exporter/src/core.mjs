@@ -1,11 +1,12 @@
 // Shared core: scanning, parsing, reports, batch transform.
 // Used by both the CLI and the local web GUI.
-import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync, readFileSync, readdirSync, statSync, mkdirSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { parseSor } from "./sor.mjs";
 import { toModel } from "./model.mjs";
 import { writeWorkbook } from "./excel.mjs";
 import { writeEventsCsv } from "./csv.mjs";
+import { refuseSymlink } from "./paths.mjs";
 import { updateSor, readMetadata } from "./writer.mjs";
 
 export const SOR_EXT = new Set([".sor", ".msor", ".csor", ".trc"]);
@@ -81,15 +82,13 @@ export function traceRow(model) {
 export async function exportXlsx(out, models) {
   const abs = resolve(out);
   mkdirSync(dirname(abs), { recursive: true });
-  await writeWorkbook(abs, models, { summary: models.length > 1 });
-  return abs;
+  return writeWorkbook(abs, models, { summary: models.length > 1 });
 }
 
 export function exportCsv(out, models) {
   const abs = resolve(out);
   mkdirSync(dirname(abs), { recursive: true });
-  writeEventsCsv(abs, models);
-  return abs;
+  return writeEventsCsv(abs, models);
 }
 
 // "2025-01-31 10:20" / "2025-01-31T10:20:30" / "31.01.2025 10:20" — interpreted as UTC.
@@ -115,10 +114,15 @@ export function applyTemplate(tpl, vars) {
 // New traces are never allowed to replace an existing file: the operator
 // keeps the original and decides what to do with the previous result.
 export function writeNewFile(target, data) {
+  refuseSymlink(target);
   try {
     writeFileSync(target, data, { flag: "wx" });
   } catch (e) {
-    if (e.code === "EEXIST") throw new Error(`файл уже существует: ${basename(target)}`);
+    if (e.code === "EEXIST") {
+      const err = new Error(`файл уже существует: ${basename(target)}`);
+      err.code = "EEXIST";
+      throw err;
+    }
     throw e;
   }
   return target;
@@ -248,10 +252,15 @@ export function transformFiles(files, opts) {
       used.add(outPath.toLowerCase());
 
       if (!dryRun) {
+        refuseSymlink(outPath);
         try {
           writeFileSync(outPath, updateSor(buf, edits), { flag: "wx" });
         } catch (e) {
-          if (e.code === "EEXIST") throw new Error(`файл уже существует: ${outName}`);
+          if (e.code === "EEXIST") {
+            const err = new Error(`файл уже существует: ${outName}`);
+            err.code = "EEXIST";
+            throw err;
+          }
           throw e;
         }
         written++;

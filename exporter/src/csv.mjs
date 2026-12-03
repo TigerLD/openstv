@@ -1,5 +1,5 @@
 // CSV export (semicolon, UTF-8 BOM) for Russian Excel.
-import { writeFileSync } from "node:fs";
+import { writeFileExclusive } from "./paths.mjs";
 import { numberOrDash } from "./format.mjs";
 
 const esc = (v) => {
@@ -43,6 +43,5 @@ export function eventsCsv(models) {
 }
 
 export function writeEventsCsv(path, models) {
-  writeFileSync(path, "\ufeff" + eventsCsv(models), "utf8");
-  return path;
+  return writeFileExclusive(path, "\ufeff" + eventsCsv(models), "utf8");
 }
