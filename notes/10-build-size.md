@@ -3,13 +3,13 @@
 Отчёт по пункту 39 плана. Ничего не переписано: это сравнение, решение
 остаётся за владельцем проекта.
 
-Текущие артефакты 1.3.4:
+Текущие артефакты 1.3.5:
 
 | Вариант | Файл | Размер |
 |---|---|---|
-| Оконный (Electron + NSIS) | `desktop/dist/OpenSTV.exe` | 112 511 081 байт (107,3 МиБ) |
-| Браузерный (Node.js SEA) | `exporter/dist/OpenSTV.exe` | 96 764 416 байт (92,3 МиБ) |
-| CLI (Node.js SEA) | `exporter/dist/OpenSTV-cli.exe` | 96 764 416 байт (92,3 МиБ) |
+| Оконный (Electron + NSIS) | `desktop/dist/OpenSTV.exe` | 112 372 589 байт (107,2 МиБ) |
+| Браузерный (Node.js SEA) | `exporter/dist/OpenSTV.exe` | 96 785 920 байт (92,3 МиБ) |
+| CLI (Node.js SEA) | `exporter/dist/OpenSTV-cli.exe` | 96 785 920 байт (92,3 МиБ) |
 
 ## Почему текущая сборка большая
 
