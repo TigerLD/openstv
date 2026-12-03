@@ -3,7 +3,11 @@
   "version": "1.3.5",
   "private": true,
   "description": "OpenSTV — пакетная обработка OTDR-трасс (SOR)",
-  "author": "OpenSTV",
+  "author": {
+    "name": "OpenSTV",
+    "email": "openstv@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/TigerLD/openstv",
   "license": "MIT",
   "main": "app/main.cjs",
   "desktopName": "openstv.desktop",
@@ -51,6 +55,7 @@
         "deb"
       ],
       "category": "Utility",
+      "maintainer": "OpenSTV <openstv@users.noreply.github.com>",
       "icon": "app/icon.png",
       "syncDesktopName": true,
       "mimeTypes": [
