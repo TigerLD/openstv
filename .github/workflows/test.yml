@@ -76,6 +76,8 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci --prefix desktop --no-audit --no-fund
+      # main.mjs imports exporter/src/gui.mjs, which imports exceljs.
+      - run: npm ci --prefix exporter --ignore-scripts --no-audit --no-fund
       - run: node desktop/build.mjs --linux
       - name: SHA-256
         run: |
