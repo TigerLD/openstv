@@ -68,11 +68,13 @@ export function spawnDetached(exe, args) {
 }
 
 // Explorer cannot quote paths containing a comma, so reveal the folder instead.
+// On Linux the desktop's file manager is opened with xdg-open.
 export function revealPath(target, isFile) {
+  if (process.platform !== "win32") return spawnDetached("xdg-open", [isFile ? dirname(target) : target]);
   if (isFile && !target.includes(",")) return spawnDetached("explorer.exe", [`/select,${target}`]);
   return spawnDetached("explorer.exe", [isFile ? dirname(target) : target]);
 }
 
 export function openUrl(url) {
-  return spawnDetached("explorer.exe", [url]);
+  return spawnDetached(process.platform === "win32" ? "explorer.exe" : "xdg-open", [url]);
 }

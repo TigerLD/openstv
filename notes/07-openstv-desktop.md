@@ -198,3 +198,28 @@ node build.mjs --package    # win-unpacked + dist/OpenSTV.exe
 - Меню сокращено до пяти пунктов (Файл, Вид, Отчёт, Сервис, Справка),
   панель инструментов — до десяти кнопок. Операции с событиями доступны
   в «Сервис → Свойства трассы и события».
+
+## Linux (AppImage и deb)
+
+- `desktop/package.json` → `build.linux`: targets `AppImage` и `deb`,
+  `category: Utility`, `icon: app/icon.png` (256×256, получен из
+  `app/icon.ico`), `mimeTypes: ["application/x-sor"]` и
+  `desktop.entry.MimeType = "application/x-sor;"`.
+- `desktopName: "openstv.desktop"` и `linux.syncDesktopName: true` — чтобы
+  WM_CLASS окна совпадал с `.desktop` и значок в панели задач был правильным.
+- Сборка: `node desktop/build.mjs --linux` (на Linux; на Windows AppImage
+  не собирается — electron-builder не находит `mksquashfs`). CI-job
+  `build-linux` делает это на `ubuntu-latest` и выкладывает артефакты.
+- Диалоги выбора папки/файла теперь идут через `dialog.showOpenDialog` /
+  `showSaveDialog` Electron: `main.mjs` передаёт их в `startGui({ dialogs })`,
+  а `gui.mjs` использует их, если они есть. PowerShell-диалоги остались
+  запасным вариантом для браузерной SEA-сборки.
+- `revealPath` и `openUrl` на Linux вызывают `xdg-open` вместо Explorer.
+- Если `XDG_RUNTIME_DIR` не задан (AppImage в контейнере, минимальный WM),
+  `main.mjs` создаёт `/tmp/openstv-runtime-<uid>` с правами 0700 до старта
+  Electron — иначе single-instance socket не создаётся.
+- AppImage требует FUSE 2 (`libfuse2` / `libfuse2t64`); на Ubuntu 24.04
+  AppArmor ограничивает user namespaces, поэтому может понадобиться
+  `--no-sandbox` или `sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+  Это описано в README.
+

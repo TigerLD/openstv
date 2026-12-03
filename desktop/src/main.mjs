@@ -5,11 +5,26 @@
 // and behaves like a normal Windows application: own window, own taskbar icon,
 // no address bar, no tabs.
 import { appendFileSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { app, BrowserWindow, Menu, dialog, screen, shell } from "electron";
 import { startGui } from "../../exporter/src/gui.mjs";
 import { instanceFiles } from "../../exporter/src/instance.mjs";
 import { navigationDecision, windowOpenDecision } from "./navigation.mjs";
+
+// Electron and Chromium need a private runtime directory on Linux. Minimal
+// sessions (AppImage without systemd, containers) often have no XDG_RUNTIME_DIR,
+// and then the single-instance socket cannot be created. Create a per-user
+// fallback before Electron asks for it.
+if (process.platform === "linux" && !process.env.XDG_RUNTIME_DIR) {
+  const dir = join(tmpdir(), `openstv-runtime-${process.getuid?.() ?? "user"}`);
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    process.env.XDG_RUNTIME_DIR = dir;
+  } catch {
+    // startup will report the real failure below
+  }
+}
 
 const FILES = instanceFiles();
 const LOG_FILE = join(FILES.dir, "openstv-desktop.log");
@@ -83,11 +98,71 @@ function createWindow(url) {
   return win;
 }
 
+// Native file dialogs. The local server asks for them through startGui's
+// `dialogs` hook, so the same GUI works in the Electron shell on Windows,
+// Linux and macOS without PowerShell.
+function electronFilters(filter) {
+  const parts = String(filter || "").split("|");
+  const out = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const extensions = parts[i + 1]
+      .split(";")
+      .map((mask) => mask.trim())
+      .filter(Boolean)
+      .map((mask) => (mask === "*.*" || mask === "*" ? "*" : mask.replace(/^\*\./, "")))
+      .filter(Boolean);
+    if (extensions.length) out.push({ name: parts[i] || "Файлы", extensions });
+  }
+  return out.length ? out : [{ name: "Все файлы", extensions: ["*"] }];
+}
+
+const dialogParent = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
+
+async function electronPickFolder(title, initial) {
+  const options = {
+    title,
+    defaultPath: initial || undefined,
+    properties: ["openDirectory", "createDirectory"],
+  };
+  const parent = dialogParent();
+  const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+  return result.canceled ? "" : result.filePaths[0] ?? "";
+}
+
+async function electronPickOpenFile(title, initial, filter, multiselect = false) {
+  const options = {
+    title,
+    defaultPath: initial ? dirname(initial) : undefined,
+    properties: multiselect ? ["openFile", "multiSelections"] : ["openFile"],
+    filters: electronFilters(filter),
+  };
+  const parent = dialogParent();
+  const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+  if (result.canceled) return "";
+  return multiselect ? result.filePaths.join("\n") : result.filePaths[0] ?? "";
+}
+
+async function electronPickSaveFile(title, initial, filter) {
+  const options = {
+    title,
+    defaultPath: initial || undefined,
+    filters: electronFilters(filter),
+  };
+  const parent = dialogParent();
+  const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
+  return result.canceled ? "" : result.filePath ?? "";
+}
+
 async function boot() {
   const started = await startGui({
     port: 0,
     openBrowser: false,
     onQuit: () => app.quit(),
+    dialogs: {
+      pickFolder: electronPickFolder,
+      pickOpenFile: electronPickOpenFile,
+      pickSaveFile: electronPickSaveFile,
+    },
   });
   localServer = started.server;
 

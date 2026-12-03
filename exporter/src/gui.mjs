@@ -128,7 +128,10 @@ function sourceStem(file) {
   return basename(file, extname(file)).replace(/_(edit|edit2|crop|smooth|events)$/i, "");
 }
 
-function pickFolder(title, initial) {
+// File dialogs: the Electron shell injects native dialog functions; without
+// them (standalone browser build) the Windows WinForms scripts are used.
+function pickFolder(dialogs, title, initial) {
+  if (dialogs?.pickFolder) return dialogs.pickFolder(title, initial);
   const lines = [
     "$d = New-Object System.Windows.Forms.FolderBrowserDialog",
     `$d.Description = '${psQuote(title)}'`,
@@ -139,7 +142,8 @@ function pickFolder(title, initial) {
   return runPowerShell(lines);
 }
 
-function pickSaveFile(title, initial, filter) {
+function pickSaveFile(dialogs, title, initial, filter) {
+  if (dialogs?.pickSaveFile) return dialogs.pickSaveFile(title, initial, filter);
   const name = initial ? initial.split(/[\\/]/).pop() : "";
   const lines = [
     "$d = New-Object System.Windows.Forms.SaveFileDialog",
@@ -152,7 +156,8 @@ function pickSaveFile(title, initial, filter) {
   return runPowerShell(lines);
 }
 
-function pickOpenFile(title, initial, filter, multiselect = false) {
+function pickOpenFile(dialogs, title, initial, filter, multiselect = false) {
+  if (dialogs?.pickOpenFile) return dialogs.pickOpenFile(title, initial, filter, multiselect);
   const lines = [
     "$d = New-Object System.Windows.Forms.OpenFileDialog",
     `$d.Title = '${psQuote(title)}'`,
@@ -1130,14 +1135,14 @@ async function handle(req, res, opts = {}) {
     const initial = String(body.default ?? "");
     if (kind === "files") {
       const filter = "Трассы (*.sor;*.msor;*.csor;*.trc)|*.sor;*.msor;*.csor;*.trc|Все файлы (*.*)|*.*";
-      const out = await pickOpenFile(title, initial, filter, true);
+      const out = await pickOpenFile(opts.dialogs, title, initial, filter, true);
       const paths = out ? out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
       paths.forEach((p) => allowPath(opts.allowed, p));
       return sendJson(res, 200, { paths });
     }
     if (kind === "open") {
       const filter = "Трассы (*.sor;*.msor;*.csor;*.trc)|*.sor;*.msor;*.csor;*.trc|Все файлы (*.*)|*.*";
-      const picked = await pickOpenFile(title, initial, filter);
+      const picked = await pickOpenFile(opts.dialogs, title, initial, filter);
       if (picked) allowPath(opts.allowed, picked);
       return sendJson(res, 200, { path: picked });
     }
@@ -1147,14 +1152,14 @@ async function handle(req, res, opts = {}) {
         : /\.html?$/i.test(initial)
           ? "HTML-документ (*.html)|*.html|Все файлы (*.*)|*.*"
           : "Excel (*.xlsx)|*.xlsx|Все файлы (*.*)|*.*";
-      const picked = await pickSaveFile(title, initial, filter);
+      const picked = await pickSaveFile(opts.dialogs, title, initial, filter);
       if (picked) {
         allowPath(opts.allowed, picked);
         allowPath(opts.allowed, dirname(picked));
       }
       return sendJson(res, 200, { path: picked });
     }
-    const folder = await pickFolder(title, initial);
+    const folder = await pickFolder(opts.dialogs, title, initial);
     if (folder) allowPath(opts.allowed, folder);
     return sendJson(res, 200, { path: folder });
   }
@@ -1164,11 +1169,11 @@ async function handle(req, res, opts = {}) {
 
 export { openUrl as openBrowserUrl };
 
-export function startGui({ port = 0, openBrowser = true, onQuit, token } = {}) {
+export function startGui({ port = 0, openBrowser = true, onQuit, token, dialogs = null } = {}) {
   const secret = token || randomBytes(16).toString("hex");
   const allowed = new Set();
   const server = createServer((req, res) => {
-    handle(req, res, { onQuit, token: secret, allowed }).catch((e) => {
+    handle(req, res, { onQuit, token: secret, allowed, dialogs }).catch((e) => {
       try {
         sendJson(res, 500, { error: e?.message ?? String(e) });
       } catch {

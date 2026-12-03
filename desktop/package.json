@@ -6,6 +6,7 @@
   "author": "OpenSTV",
   "license": "MIT",
   "main": "app/main.cjs",
+  "desktopName": "openstv.desktop",
   "scripts": {
     "build": "node build.mjs",
     "package": "node build.mjs --package",
@@ -27,6 +28,7 @@
       "app/main.cjs",
       "app/preload.cjs",
       "app/icon.ico",
+      "app/icon.png",
       "package.json"
     ],
     "asar": true,
@@ -42,6 +44,24 @@
       ],
       "icon": "app/icon.ico",
       "executableName": "OpenSTV"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "icon": "app/icon.png",
+      "syncDesktopName": true,
+      "mimeTypes": [
+        "application/x-sor"
+      ],
+      "desktop": {
+        "entry": {
+          "MimeType": "application/x-sor;",
+          "Comment": "Просмотр и обработка OTDR-трасс SOR"
+        }
+      }
     }
   }
 }

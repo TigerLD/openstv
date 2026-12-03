@@ -3,6 +3,8 @@
 //   node build.mjs            bundle only (app/main.cjs)
 //   node build.mjs --package  bundle, package win-unpacked, then build
 //                             dist/OpenSTV.exe with the NSIS launcher
+//   node build.mjs --linux    bundle and package AppImage + deb (on any host;
+//                             electron-builder needs its Linux tooling)
 //
 // The final exe is a thin NSIS launcher: the first run unpacks the Electron app
 // into %LOCALAPPDATA%\OpenSTV\<version> and starts it; later runs start the
@@ -14,7 +16,8 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync }
 import { delimiter, join } from "node:path";
 
 const here = import.meta.dirname;
-const packageMode = process.argv.includes("--package");
+const linuxMode = process.argv.includes("--linux") || (process.platform === "linux" && !process.argv.includes("--win"));
+const packageMode = process.argv.includes("--package") || linuxMode;
 
 const distDir = join(here, "dist");
 const appOutDir = join(here, "build", "out", "win-unpacked");
@@ -93,16 +96,38 @@ if (!packageMode) {
   process.exit(0);
 }
 
-console.log("[2/3] packaging win-unpacked (electron-builder --win dir)");
 const cli = join(here, "node_modules", "electron-builder", "out", "cli", "cli.js");
 if (!existsSync(cli)) {
   console.error(`electron-builder not found: ${cli}`);
   process.exit(1);
 }
+
+if (linuxMode) {
+  console.log("[2/2] packaging Linux AppImage and deb (electron-builder --linux)");
+  run(process.execPath, [cli, "--linux", "AppImage", "deb"], {
+    env: {
+      ...process.env,
+      ELECTRON_CACHE: join(here, ".cache"),
+      ELECTRON_BUILDER_CACHE: join(here, ".cache", "builder"),
+    },
+  });
+  const outDir = join(here, "build", "out");
+  const artifacts = existsSync(outDir)
+    ? readdirSync(outDir).filter((f) => /\.(AppImage|deb)$/i.test(f))
+    : [];
+  if (!artifacts.length) {
+    console.error(`packaging failed: no AppImage/deb in ${outDir}`);
+    process.exit(1);
+  }
+  for (const file of artifacts) copyFileSync(join(outDir, file), join(distDir, file));
+  console.log(`done: ${artifacts.map((f) => join(distDir, f)).join(", ")} (version ${version})`);
+  process.exit(0);
+}
 // Older builds left these in dist/: keep the folder holding just the final exe.
 for (const stale of ["win-unpacked", "builder-debug.yml", "builder-effective-config.yaml"]) {
   rmSync(join(distDir, stale), { recursive: true, force: true });
 }
+console.log("[2/3] packaging win-unpacked (electron-builder --win dir)");
 run(process.execPath, [cli, "--win", "dir"], {
   env: {
     ...process.env,

@@ -94,6 +94,8 @@ OpenSTV — независимый проект. Он не связан с SORTr
 - [x] Графическая оболочка: локальный интерфейс в браузере (`OpenSTV.exe`)
 - [x] `OpenSTV-cli.exe` для командной строки
 - [x] Приложение с собственным окном Windows (`desktop/dist/OpenSTV.exe`, Electron)
+- [~] Linux: AppImage и deb, ярлык `.desktop` и MIME `application/x-sor`,
+  диалоги Electron (сборка — в CI на Ubuntu; запуск на Linux вручную не проверялся)
 - [~] Просмотр рефлектограмм: график, курсоры A/B, зум, таблица событий, параметры
   (интерфейс проверен вручную; серверные данные — тестами)
 - [~] Печать отчёта по трассе и по всем выбранным, сохранение в PDF
@@ -190,6 +192,40 @@ OTDR-трасс: Excel-отчёты по одной или всем трасса
 Дополнительно: single-instance lock (второй двойной щелчок показывает уже
 открытое окно), подгонка размера окна под экран, протокол запуска в
 `%APPDATA%\OpenSTV\run\openstv-desktop.log`.
+
+### Linux (AppImage и deb)
+
+На Linux собираются те же окно и интерфейс:
+
+```bash
+cd desktop
+npm install
+node build.mjs --linux     # -> dist/OpenSTV-*.AppImage и dist/openstv-desktop_*.deb
+```
+
+AppImage не требует установки: сделайте файл исполняемым
+(`chmod +x OpenSTV-*.AppImage`) и запустите. Для AppImage нужен FUSE 2:
+на Ubuntu 22.04 — `sudo apt install libfuse2`, на Ubuntu 24.04 —
+`sudo apt install libfuse2t64`. Если FUSE нет, AppImage можно распаковать:
+`./OpenSTV-*.AppImage --appimage-extract` и запустить
+`./squashfs-root/openstv`.
+
+Ubuntu 24.04 ограничивает непривилегированные user namespaces через AppArmor,
+поэтому Chromium может не запуститься. Тогда добавьте `--no-sandbox`:
+
+```bash
+./OpenSTV-*.AppImage --no-sandbox
+```
+
+или разрешите их системно:
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+
+Пакет deb ставится через `sudo apt install ./openstv-desktop_*.deb`. Оба
+варианта создают ярлык `.desktop` с `MimeType=application/x-sor`, поэтому
+файлы `*.sor` можно открывать из файлового менеджера. Если сессия без
+`XDG_RUNTIME_DIR` (AppImage в контейнере, минимальный WM), приложение само
+создаёт приватный каталог во временной папке (`/tmp/openstv-runtime-<uid>`)
+до старта Electron.
 
 ### Браузерная оболочка
 
@@ -303,6 +339,9 @@ $env:PATH = "<папка Node>;$env:PATH"
 `%LOCALAPPDATA%\OpenSTV\<версия>`. `makensis` ищется в переменной `NSIS`,
 затем в кэше electron-builder, затем в `PATH` и стандартной папке NSIS;
 пути к Node и репозиторию в скриптах сборки не зашиты.
+
+На Linux та же команда с флагом `--linux` собирает AppImage и deb
+(`node build.mjs --linux`), см. раздел «Linux (AppImage и deb)».
 
 Иконка — `app/icon.ico`, генерируется `tools/make-icon.ps1`.
 Подробности: `notes/07-openstv-desktop.md`.
