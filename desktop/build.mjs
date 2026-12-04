@@ -12,7 +12,7 @@
 // because it deletes the unpacked files on every launch (see notes/07).
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 const here = import.meta.dirname;
@@ -70,7 +70,26 @@ function findMakensis(root, depth = 0) {
   return null;
 }
 
-console.log("[1/3] bundling src/main.mjs -> app/main.cjs");
+// NSIS produces a GUI-subsystem executable. The launcher also serves
+// `OpenSTV.exe --cli ...`, where cmd/PowerShell must wait for the process and
+// read its output. A console subsystem does that; the NSIS script calls
+// FreeConsole() in GUI mode so a normal double-click does not leave a console.
+function useConsoleSubsystem(file) {
+  const buf = readFileSync(file);
+  const peOffset = buf.readUInt32LE(0x3c);
+  const subsystemOffset = peOffset + 0x5c;
+  const current = buf.readUInt16LE(subsystemOffset);
+  if (current !== 2 && current !== 3) {
+    throw new Error(`unexpected PE subsystem ${current} in ${file}`);
+  }
+  if (current !== 3) {
+    buf.writeUInt16LE(3, subsystemOffset);
+    writeFileSync(file, buf);
+    console.log(`      launcher subsystem ${current} -> 3 (console, detached in GUI mode)`);
+  }
+}
+
+console.log("[1/4] bundling src/main.mjs -> app/main.cjs");
 await build({
   entryPoints: [join(here, "src", "main.mjs")],
   outfile: join(here, "app", "main.cjs"),
@@ -79,6 +98,22 @@ await build({
   format: "cjs",
   target: "node22",
   external: ["electron"],
+  legalComments: "none",
+  logLevel: "warning",
+});
+
+// The command-line interface is the same code as before, but it ships inside
+// the desktop release: `OpenSTV.exe --cli ...` runs it through Electron's
+// Node.js mode (ELECTRON_RUN_AS_NODE). Keeping it as a separate bundle avoids
+// starting Electron's GUI part and keeps process.exit() out of the main process.
+console.log("[2/4] bundling exporter/cli.mjs -> app/cli.cjs");
+await build({
+  entryPoints: [join(here, "..", "exporter", "cli.mjs")],
+  outfile: join(here, "app", "cli.cjs"),
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node22",
   legalComments: "none",
   logLevel: "warning",
 });
@@ -92,7 +127,7 @@ if (!existsSync(icon)) {
 }
 
 if (!packageMode) {
-  console.log("done: app/main.cjs");
+  console.log("done: app/main.cjs and app/cli.cjs");
   process.exit(0);
 }
 
@@ -103,7 +138,7 @@ if (!existsSync(cli)) {
 }
 
 if (linuxMode) {
-  console.log("[2/2] packaging Linux AppImage and deb (electron-builder --linux)");
+  console.log("[3/4] packaging Linux AppImage and deb (electron-builder --linux)");
   run(process.execPath, [cli, "--linux", "AppImage", "deb"], {
     env: {
       ...process.env,
@@ -129,7 +164,7 @@ if (linuxMode) {
 for (const stale of ["win-unpacked", "builder-debug.yml", "builder-effective-config.yaml"]) {
   rmSync(join(distDir, stale), { recursive: true, force: true });
 }
-console.log("[2/3] packaging win-unpacked (electron-builder --win dir)");
+console.log("[3/4] packaging win-unpacked (electron-builder --win dir)");
 run(process.execPath, [cli, "--win", "dir"], {
   env: {
     ...process.env,
@@ -142,7 +177,7 @@ if (!existsSync(join(appOutDir, "OpenSTV.exe"))) {
   process.exit(1);
 }
 
-console.log("[3/3] building dist/OpenSTV.exe (NSIS launcher)");
+console.log("[4/4] building dist/OpenSTV.exe (NSIS launcher)");
 const makensis =
   process.env.NSIS ??
   findMakensis(join(here, ".cache", "builder", "nsis-3.0.4.1")) ??
@@ -164,6 +199,8 @@ run(makensis, [
   `/DAPPVERSION=${version}`,
   nsiPath,
 ]);
+
+useConsoleSubsystem(exePath);
 
 if (!existsSync(exePath)) {
   console.error(`launcher build failed: ${exePath} not found`);

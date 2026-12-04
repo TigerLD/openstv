@@ -36,34 +36,6 @@ jobs:
           ls -l tests/fixtures-public
       - run: npm test
 
-  build-windows:
-    name: build Windows executables
-    runs-on: windows-latest
-    needs: test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: exporter/package-lock.json
-      - run: npm ci --prefix exporter --ignore-scripts --no-audit --no-fund
-      - run: node exporter/build.mjs
-      - name: SHA-256
-        shell: pwsh
-        run: |
-          Get-FileHash exporter/dist/OpenSTV.exe, exporter/dist/OpenSTV-cli.exe -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLower())  $($_.Path)" } |
-            Set-Content exporter/dist/SHA256SUMS.txt
-          Get-Content exporter/dist/SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OpenSTV-windows
-          path: |
-            exporter/dist/OpenSTV.exe
-            exporter/dist/OpenSTV-cli.exe
-            exporter/dist/SHA256SUMS.txt
-
   build-linux:
     name: build Linux AppImage and deb
     runs-on: ubuntu-latest
@@ -79,6 +51,46 @@ jobs:
       # main.mjs imports exporter/src/gui.mjs, which imports exceljs.
       - run: npm ci --prefix exporter --ignore-scripts --no-audit --no-fund
       - run: node desktop/build.mjs --linux
+      - name: Check MIME registration in deb and AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          deb=$(realpath "$(ls desktop/dist/*.deb | head -n1)")
+          appimage=$(realpath "$(ls desktop/dist/*.AppImage | head -n1)")
+          rm -rf /tmp/openstv-deb /tmp/squashfs-root
+          dpkg-deb -x "$deb" /tmp/openstv-deb
+          test -f /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
+          grep -Fq 'application/x-sor' /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
+          grep -Fq '*.sor' /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
+          grep -Fq '*.SOR' /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
+          desktop_file=$(ls /tmp/openstv-deb/usr/share/applications/*.desktop | head -n1)
+          grep -Fq 'MimeType=application/x-sor' "$desktop_file"
+          grep -Fq 'Categories=Utility;Science;' "$desktop_file"
+
+          chmod +x "$appimage"
+          ( cd /tmp && "$appimage" --appimage-extract >/dev/null )
+          test -f /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
+          grep -Fq 'application/x-sor' /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
+          grep -Fq '*.sor' /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
+          grep -Fq '*.SOR' /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
+          appimage_desktop=$(ls /tmp/squashfs-root/*.desktop | head -n1)
+          grep -Fq 'MimeType=application/x-sor' "$appimage_desktop"
+          grep -Fq 'Categories=Utility;Science;' "$appimage_desktop"
+
+      - name: Verify xdg-mime detects .sor and .SOR
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shared-mime-info xdg-utils
+          mkdir -p "$HOME/.local/share/mime/packages"
+          cp /tmp/openstv-deb/usr/share/mime/packages/openstv.xml "$HOME/.local/share/mime/packages/"
+          update-mime-database "$HOME/.local/share/mime"
+          node tests/make-fixtures.mjs
+          test "$(xdg-mime query filetype tests/fixtures/small.sor)" = "application/x-sor"
+          cp tests/fixtures/small.sor /tmp/small.SOR
+          test "$(xdg-mime query filetype /tmp/small.SOR)" = "application/x-sor"
+
       - name: SHA-256
         run: |
           cd desktop/dist

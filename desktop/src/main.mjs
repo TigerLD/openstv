@@ -5,6 +5,7 @@
 // and behaves like a normal Windows application: own window, own taskbar icon,
 // no address bar, no tabs.
 import { appendFileSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { app, BrowserWindow, Menu, dialog, screen, shell } from "electron";
@@ -12,6 +13,25 @@ import { startGui } from "../../exporter/src/gui.mjs";
 import { instanceFiles } from "../../exporter/src/instance.mjs";
 import { detectLang, normalizeLang, translator } from "../../exporter/src/i18n.mjs";
 import { navigationDecision, windowOpenDecision } from "./navigation.mjs";
+
+// `OpenSTV.exe --cli ...` (and `OpenSTV.exe cli ...`, normalized by the
+// launcher) runs the batch interface instead of opening a window. The CLI is a
+// separate bundle executed by the same Electron binary in Node.js mode, so its
+// output, exit code and process.exit() never touch the GUI process.
+const cliIndex = process.argv.indexOf("--cli");
+if (cliIndex !== -1) {
+  const cliArgs = process.argv.slice(cliIndex + 1);
+  if (cliArgs.length === 0) cliArgs.push("--help");
+  const result = spawnSync(process.execPath, [join(__dirname, "cli.cjs"), ...cliArgs], {
+    stdio: "inherit",
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+  });
+  if (result.error) {
+    console.error(`OpenSTV: cannot start the command line: ${result.error.message}`);
+    process.exit(1);
+  }
+  process.exit(result.status ?? 1);
+}
 
 // Electron and Chromium need a private runtime directory on Linux. Minimal
 // sessions (AppImage without systemd, containers) often have no XDG_RUNTIME_DIR,

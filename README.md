@@ -13,6 +13,25 @@ OpenSTV — независимый проект. Он не связан с SORTr
 описанию Telcordia SR-4731 и файлам, предоставленным пользователем.
 Сторонние компоненты и их лицензии: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## Что нового в 1.5.0
+
+- Один основной релиз — `OpenSTV-1.5.0-win64.exe` для Windows (Electron) и
+  AppImage/deb для Linux. Отдельные сборки для браузера и командной строки
+  больше не выпускаются: командная строка входит в основной файл
+  (`OpenSTV.exe --cli ...`), а браузерную оболочку при необходимости можно
+  собрать самостоятельно.
+- `OpenSTV.exe --cli ...` и короткая форма `OpenSTV.exe cli ...` выполняют
+  `inspect`, `export`, `csv`, `transform` и `gui` с тем же выводом и кодом
+  возврата, что у прежнего `OpenSTV-cli.exe`. Отдельный маленький `cli.cjs`
+  запускается внутри Electron в режиме Node.js, поэтому окно не открывается.
+- Linux: в deb и AppImage добавлен `/usr/share/mime/packages/openstv.xml`
+  с типом `application/x-sor` и шаблонами `*.sor` и `*.SOR`; ярлык `.desktop`
+  получает `MimeType=application/x-sor;` и `Categories=Utility;Science;`.
+  CI распаковывает оба пакета, проверяет файлы и выполняет
+  `update-mime-database` + `xdg-mime query filetype` для `.sor` и `.SOR`.
+- В README больше не обещается открытие `.sor` двойным щелчком, пока эта
+  проверка не проходит в CI.
+
 ## Что нового в 1.4.0
 
 - Английский интерфейс и отчёты. Переключатель «Язык / Language» в настройках
@@ -104,14 +123,17 @@ OpenSTV — независимый проект. Он не связан с SORTr
 
 | Файл | Назначение |
 |---|---|
-| `OpenSTV-1.4.0-win64.exe` | приложение с собственным окном Windows (основной вариант) |
-| `OpenSTV-1.4.0-browser.exe` | тот же интерфейс вкладкой в браузере |
-| `OpenSTV-cli-1.4.0.exe` | командная строка: inspect / export / csv / transform |
-| `OpenSTV-1.4.0.AppImage` | Linux: то же приложение без установки (нужен FUSE 2) |
-| `openstv-desktop_1.4.0_amd64.deb` | Linux: пакет для Debian/Ubuntu |
+| `OpenSTV-1.5.0-win64.exe` | приложение с собственным окном Windows (основной и единственный вариант) |
+| `OpenSTV-1.5.0.AppImage` | Linux: то же приложение без установки (нужен FUSE 2) |
+| `openstv-desktop_1.5.0_amd64.deb` | Linux: пакет для Debian/Ubuntu |
+
+Отдельных `*-browser.exe` и `*-cli.exe` в релизе больше нет. Командная строка
+доступна в основном файле: `OpenSTV.exe --cli inspect/export/csv/transform`.
+Браузерную оболочку и standalone SEA-сборку можно собрать самостоятельно
+(`exporter/build.mjs`), они не входят в релиз.
 
 Ничего устанавливать не нужно. Первый запуск оконной версии распаковывается
-в `%LOCALAPPDATA%\OpenSTV\1.4.0`; повторные запуски мгновенные.
+в `%LOCALAPPDATA%\OpenSTV\1.5.0`; повторные запуски мгновенные.
 Файлы не подписаны, поэтому Windows SmartScreen может показать предупреждение.
 
 ## Возможности
@@ -123,17 +145,21 @@ OpenSTV — независимый проект. Он не связан с SORTr
 - [x] Парсер SR-4731 v2 (Bellcore 2.0) и чтение v1 (Bellcore 1.0), `SorError`, лимиты;
   round-trip и CRC покрыты тестами; v1 проверен на публичных образцах pyOTDR
   (GPL-3.0, локально, в репозиторий не входят; запись v1 отклоняется)
-- [x] Пакетный экспорт Excel/CSV (`exporter/cli.mjs`) — проверено запуском
+- [x] Пакетный экспорт Excel/CSV — в основном релизе через `OpenSTV.exe --cli export/csv`
 - [x] Тесты `node:test`: round-trip, CRC, усечённые/повреждённые файлы, лимиты,
   токен и allowlist локального API
-- [x] GitHub Actions: тесты на Windows и Linux, сборка SEA-артефактов и SHA-256
+- [x] GitHub Actions: тесты на Windows и Linux, сборка Linux AppImage/deb,
+  проверка MIME и SHA-256
 - [x] Пакетные преобразования SOR: дата, волокна, паспорт, n, шаблон имён (`transform`)
-- [x] Собран standalone `OpenSTV.exe` (Node.js SEA, без внешних зависимостей)
-- [x] Графическая оболочка: локальный интерфейс в браузере (`OpenSTV.exe`)
-- [x] `OpenSTV-cli.exe` для командной строки
-- [x] Приложение с собственным окном Windows (`desktop/dist/OpenSTV.exe`, Electron)
-- [~] Linux: AppImage и deb, ярлык `.desktop` и MIME `application/x-sor`,
-  диалоги Electron (сборка — в CI на Ubuntu; запуск на Linux вручную не проверялся)
+- [x] Основной релиз — приложение с собственным окном Windows
+  (`desktop/dist/OpenSTV.exe`, Electron)
+- [x] Командная строка в основном релизе: `OpenSTV.exe --cli` (и `cli`) —
+  `inspect`, `export`, `csv`, `transform`, `gui`; вывод и код возврата проверены
+- [x] Standalone `OpenSTV.exe` (Node.js SEA) и браузерная оболочка — только
+  самостоятельная сборка (`exporter/build.mjs`), в релиз не входят
+- [~] Linux: AppImage и deb, ярлык `.desktop`, MIME `application/x-sor`
+  (`*.sor`/`*.SOR`) и проверка через `update-mime-database`/`xdg-mime` в CI;
+  запуск на Linux вручную не проверялся
 - [~] Просмотр рефлектограмм: график, курсоры A/B, зум, таблица событий, параметры
   (интерфейс проверен вручную; серверные данные — тестами)
 - [~] Печать отчёта по трассе и по всем выбранным, сохранение в PDF
@@ -193,24 +219,24 @@ OTDR-трасс: Excel-отчёты по одной или всем трасса
 
 ## OpenSTV.exe
 
-Три исполняемых файла, все автономные: на целевой машине ничего
+Основной релиз — один автономный исполняемый файл: на целевой машине ничего
 доустанавливать не нужно, интернет не требуется.
 
 | Файл | Назначение | Размер |
 |---|---|---|
-| `desktop/dist/OpenSTV.exe` | приложение с собственным окном Windows — **основной вариант** | ≈107 МБ |
-| `exporter/dist/OpenSTV.exe` | тот же интерфейс, но вкладкой в браузере | ≈92 МБ |
-| `exporter/dist/OpenSTV-cli.exe` | та же программа для командной строки и скриптов | ≈92 МБ |
+| `desktop/dist/OpenSTV.exe` | приложение с собственным окном Windows — **основной и единственный вариант** | ≈107 МБ |
 
-Контрольные суммы собранной версии 1.4.0 (SHA-256):
+Тот же файл работает как командная строка (`--cli`/`cli`), поэтому отдельный
+`OpenSTV-cli.exe` больше не нужен. Standalone SEA-сборка для браузера остаётся
+в `exporter/build.mjs` для самостоятельной сборки и в релиз не входит.
+
+Контрольные суммы собранной версии 1.5.0 (SHA-256):
 
 | Файл | Размер | SHA-256 |
 |---|---|---|
-| `OpenSTV-1.4.0-win64.exe` | 112 445 035 | `F01EC3C1FD184E228C27404D37DB544A92FEA45313999049F470A8DE447B0B36` |
-| `OpenSTV-1.4.0-browser.exe` | 96 921 600 | `2468E499569259F994B645D49DDA2F25A1F94F971F4558DD2E9BC43338CA96E0` |
-| `OpenSTV-cli-1.4.0.exe` | 96 921 600 | `772B39A59A0AE3D5274096F3F20EB72912AA3567395C4E053A390F8FAB41947A` |
-| `OpenSTV-1.4.0.AppImage` | 101 010 501 | `865616CC569D80B2D0DDE94ABFFCC949CF5B18938FE5BD3002EDDAC2102DC405` |
-| `openstv-desktop_1.4.0_amd64.deb` | 101 931 020 | `1F43D6569DBB5F000094B33EE72F22AA0AAAF07C6DA0B05874A7A0ED1498E802` |
+| `OpenSTV-1.5.0-win64.exe` | 112 483 690 | `1D43938BB0201CFD2B851FDD270A5CC455DB0F2A53359E1F1E28BEC1E25E3CBD` |
+| `OpenSTV-1.5.0.AppImage` | — | — |
+| `openstv-desktop_1.5.0_amd64.deb` | — | — |
 
 ### Оконное приложение (Electron)
 
@@ -261,18 +287,22 @@ Ubuntu 24.04 ограничивает непривилегированные use
 или разрешите их системно:
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 
-Пакет deb ставится через `sudo apt install ./openstv-desktop_*.deb`. Оба
-варианта создают ярлык `.desktop` с `MimeType=application/x-sor`, поэтому
-файлы `*.sor` можно открывать из файлового менеджера. Если сессия без
-`XDG_RUNTIME_DIR` (AppImage в контейнере, минимальный WM), приложение само
-создаёт приватный каталог во временной папке (`/tmp/openstv-runtime-<uid>`)
-до старта Electron.
+Пакет deb ставится через `sudo apt install ./openstv-desktop_*.deb`. В обоих
+пакетах есть `/usr/share/mime/packages/openstv.xml`: тип
+`application/x-sor`, шаблоны `*.sor` и `*.SOR`. Ярлык `.desktop` содержит
+`MimeType=application/x-sor;` и `Categories=Utility;Science;`. CI распаковывает
+deb и AppImage, проверяет эти файлы и выполняет `update-mime-database` +
+`xdg-mime query filetype`: для `small.sor` и `small.SOR` должен получиться
+`application/x-sor`. Если сессия без `XDG_RUNTIME_DIR` (AppImage в контейнере,
+минимальный WM), приложение само создаёт приватный каталог во временной папке
+(`/tmp/openstv-runtime-<uid>`) до старта Electron.
 
-### Браузерная оболочка
+### Браузерная оболочка (самостоятельная сборка)
 
 `exporter/dist/OpenSTV.exe` — тот же интерфейс, но открывается вкладкой в
-браузере. Легче на 14 МБ и не требует Electron; удобно, если браузер и так
-открыт.
+браузере. В релиз не входит; собирается самостоятельно через
+`exporter/build.mjs`. Легче на 14 МБ и не требует Electron; удобно, если
+браузер и так открыт.
 
 Общий интерфейс:
 
@@ -338,20 +368,26 @@ Ubuntu 24.04 ограничивает непривилегированные use
 ### Командная строка
 
 ```powershell
-$exe = "<папка репозитория>\exporter\dist\OpenSTV-cli.exe"
+$exe = "<папка репозитория>\desktop\dist\OpenSTV.exe"
 
-& $exe --help
-& $exe version
+& $exe --cli --help
+& $exe --cli version
 
-& $exe inspect "C:\Трассы"
-& $exe export --out C:\temp\pirogovo.xlsx "C:\Трассы"
-& $exe csv    --out C:\temp\events.csv   "C:\Трассы"
+& $exe --cli inspect "C:\Трассы"
+& $exe --cli export --out C:\temp\pirogovo.xlsx "C:\Трассы"
+& $exe --cli csv    --out C:\temp\events.csv   "C:\Трассы"
 
-& $exe transform --out-dir C:\temp\fixed `
+& $exe --cli transform --out-dir C:\temp\fixed `
     --date "2025-06-01 09:00" --fiber-start 1 --cable "BN1" `
     --operator "Иванов И.И." --comment "перепроверка" `
     --name-template "{cable}_{fiber}.sor" "C:\Трассы"
 ```
+
+Короткая форма — `OpenSTV.exe cli ...`. Лаунчер имеет консольную подсистему,
+поэтому `cmd` и PowerShell дожидаются завершения и получают код возврата;
+в графическом режиме консоль сразу отключается. Отдельный `OpenSTV-cli.exe`
+больше не выпускается, но `exporter/cli.mjs` остаётся для самостоятельной
+SEA-сборки.
 
 Параметры `transform`: `--date`, `--shift-days`, `--fiber-start`, `--fiber-id`,
 `--cable`, `--operator`, `--location-a`, `--location-b`, `--comment`, `--ior`,
@@ -375,14 +411,17 @@ $env:PATH = "<папка Node>;$env:PATH"
 & <папка Node>\node.exe .\build.mjs --package    # + dist\OpenSTV.exe
 ```
 
-`build.mjs` делает три шага: esbuild-бандл main-процесса
-(`external: ["electron"]`), `electron-builder --win dir` в
+`build.mjs` делает четыре шага: esbuild-бандлы main-процесса
+(`external: ["electron"]`) и `cli.cjs`, `electron-builder --win dir` в
 `build/out/win-unpacked`, затем `makensis` со скриптом
-`launcher/openstv.nsi` — на выходе один `dist/OpenSTV.exe` (~106 МБ),
+`launcher/openstv.nsi` — на выходе один `dist/OpenSTV.exe` (~107 МБ),
 который при первом запуске распаковывает приложение в
-`%LOCALAPPDATA%\OpenSTV\<версия>`. `makensis` ищется в переменной `NSIS`,
-затем в кэше electron-builder, затем в `PATH` и стандартной папке NSIS;
-пути к Node и репозиторию в скриптах сборки не зашиты.
+`%LOCALAPPDATA%\OpenSTV\<версия>`. После сборки PE-заголовок лаунчера
+переводится в консольную подсистему: это даёт вывод и код возврата для
+`--cli`, а в графическом режиме NSIS отключает консоль. `makensis` ищется
+в переменной `NSIS`, затем в кэше electron-builder, затем в `PATH` и
+стандартной папке NSIS; пути к Node и репозиторию в скриптах сборки не
+зашиты.
 
 На Linux та же команда с флагом `--linux` собирает AppImage и deb
 (`node build.mjs --linux`), см. раздел «Linux (AppImage и deb)».
@@ -391,6 +430,8 @@ $env:PATH = "<папка Node>;$env:PATH"
 Подробности: `notes/07-openstv-desktop.md`.
 
 ## Сборка OpenSTV.exe (SEA)
+
+Самостоятельная сборка для браузера и командной строки; в релиз не входит.
 
 ```powershell
 cd <папка репозитория>\exporter
@@ -436,8 +477,8 @@ openstv/
   tests/           — автотесты (node --test tests/*.test.mjs)
     samples.test.mjs — проверка реальных .sor из fixtures и OPENSTV_SAMPLES
   desktop/         — оконное приложение (Electron)
-    src/main.mjs   — окно + запуск локального сервера
-    build.mjs      — бандл main-процесса, win-unpacked и dist/OpenSTV.exe
+    src/main.mjs   — окно + запуск локального сервера, режим --cli
+    build.mjs      — бандлы main и cli, win-unpacked и dist/OpenSTV.exe
     launcher/      — NSIS-скрипт однофайлового запускателя
     app/           — icon.ico; main.cjs создаётся при сборке
     tools/         — генерация иконки, снимок окна для проверок

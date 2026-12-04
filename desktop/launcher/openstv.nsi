@@ -23,6 +23,7 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 
 !define MUI_ICON "${ICON}"
 
@@ -55,9 +56,32 @@ VIAddVersionKey "OriginalFilename" "OpenSTV.exe"
 !insertmacro MUI_LANGUAGE "Russian"
 
 Var Marker
+Var Params
 
 ; Уже распаковано: работаем без окна и без страницы прогресса.
 Function .onInit
+  ${GetParameters} $Params
+  ; The launcher is built with the console subsystem so that `--cli` can
+  ; inherit stdout and the caller's exit code. In GUI mode the console that
+  ; Windows created for us is detached immediately.
+  StrCpy $R0 $Params 5
+  StrCmp $R0 "--cli" cli_console
+  StrCpy $R0 $Params 3
+  StrCmp $R0 "cli" cli_console
+
+  System::Call 'kernel32::GetConsoleWindow() i .r0'
+  IntCmp $r0 0 console_ready
+    System::Call 'kernel32::FreeConsole() i .r0'
+  Goto console_ready
+
+  cli_console:
+    ; Normal console startup already provides a console; AllocConsole covers
+    ; launching the CLI from Explorer or another GUI process.
+    System::Call 'kernel32::GetConsoleWindow() i .r0'
+    IntCmp $r0 0 0 console_ready
+      System::Call 'kernel32::AllocConsole() i .r0'
+
+  console_ready:
   IfFileExists "$INSTDIR\.complete" 0 init_done
     SetSilent silent
   init_done:
@@ -81,5 +105,23 @@ Section "-OpenSTV"
 SectionEnd
 
 Function .onInstSuccess
-  Exec '"$INSTDIR\OpenSTV.exe"'
+  ; `--cli` or `cli` runs the command line inside the same release. The
+  ; launcher waits for it and returns its exit code; `cli` is accepted as a
+  ; shorter alias and normalized to `--cli`.
+  StrCpy $R0 $Params 5
+  StrCmp $R0 "--cli" cli_mode
+  StrCpy $R0 $Params 3
+  StrCmp $R0 "cli" cli_alias
+  Exec '"$INSTDIR\OpenSTV.exe" $Params'
+  Return
+
+  cli_alias:
+    StrCpy $Params $Params "" 3
+    StrCpy $Params "--cli$Params"
+  cli_mode:
+    ; NSIS ExecWait does not inherit std handles. A console-subsystem cmd does
+    ; attach to our console and passes its handles on to Electron, so the CLI
+    ; output and exit code reach the caller.
+    ExecWait '"$SYSDIR\cmd.exe" /c ""$INSTDIR\OpenSTV.exe" $Params"' $R1
+    SetErrorLevel $R1
 FunctionEnd

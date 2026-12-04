@@ -4,6 +4,7 @@ desktop/.cache/
 desktop/build/
 desktop/dist/
 desktop/app/main.cjs
+desktop/app/cli.cjs
 desktop/app/preload.cjs
 exporter/build/
 exporter/dist/

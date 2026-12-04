@@ -1,6 +1,6 @@
 {
   "name": "openstv-desktop",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "OpenSTV — пакетная обработка OTDR-трасс (SOR)",
   "author": {
@@ -30,10 +30,25 @@
     },
     "files": [
       "app/main.cjs",
+      "app/cli.cjs",
       "app/preload.cjs",
       "app/icon.ico",
       "app/icon.png",
       "package.json"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "sor",
+        "mimeType": "application/x-sor",
+        "description": "OTDR trace (Telcordia SR-4731 SOR)",
+        "role": "Editor"
+      },
+      {
+        "ext": "SOR",
+        "mimeType": "application/x-sor",
+        "description": "OTDR trace (Telcordia SR-4731 SOR)",
+        "role": "Editor"
+      }
     ],
     "asar": true,
     "compression": "maximum",
@@ -54,16 +69,12 @@
         "AppImage",
         "deb"
       ],
-      "category": "Utility",
+      "category": "Utility;Science;",
       "maintainer": "OpenSTV <openstv@users.noreply.github.com>",
       "icon": "app/icon.png",
       "syncDesktopName": true,
-      "mimeTypes": [
-        "application/x-sor"
-      ],
       "desktop": {
         "entry": {
-          "MimeType": "application/x-sor;",
           "Comment": "Просмотр и обработка OTDR-трасс SOR"
         }
       }
