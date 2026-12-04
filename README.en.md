@@ -5,8 +5,8 @@
 Repository: <https://github.com/TigerLD/openstv>
 
 An open-source viewer and batch processor for OTDR traces in the SOR/Bellcore
-format for Windows. It reads the open SOR format, needs no installation and
-works without the internet.
+format for Windows and Linux (AppImage and deb). It reads the open SOR format,
+needs no installation and works without the internet.
 
 OpenSTV is an independent project. It is not affiliated with SORTraceViewer and
 contains none of its code, assets, texts or icons. The SOR format is implemented
