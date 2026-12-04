@@ -1,6 +1,8 @@
 // Browser interface: markup, styles and client script in one template.
 // Served with a per-response CSP nonce; no template interpolation inside.
-export const PAGE = `<!doctype html>
+import { normalizeLang } from "./i18n.mjs";
+
+const PAGE_RU = `<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -441,8 +443,10 @@ export const PAGE = `<!doctype html>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setRatio"> пропорции графика 4:1 (иначе 1:1)</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setGrid" checked> сетка графика</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setEventMarks" checked> номера событий на графике</label>
+      <label class="fl" for="setLang" style="margin-top:10px">Язык / Language</label>
+      <select id="setLang"><option value="ru">Русский</option><option value="en">English</option></select>
       <div class="row" style="margin-top:10px"><button id="setReset">Сбросить сохранённые поля</button></div>
-      <div class="hint" style="margin-top:8px">Настройки интерфейса хранятся локально в профиле приложения. Язык интерфейса — русский; английская локализация пока не сделана.</div>
+      <div class="hint" style="margin-top:8px">Настройки интерфейса хранятся локально в профиле приложения. Язык применяется сразу после перезагрузки страницы.</div>
     </div>
     <div class="dlgfoot"><button data-close="dlgSettings">Закрыть</button></div>
   </div>
@@ -1734,6 +1738,19 @@ $("#setReset").addEventListener("click", function () {
   log("Сохранённые поля сброшены", "ok");
 });
 
+// The language lives on the server: reports are generated there, so a local
+// preference alone would leave Excel and protocol files in the old language.
+$("#setLang").value = document.documentElement.lang === "en" ? "en" : "ru";
+$("#setLang").addEventListener("change", async function () {
+  try {
+    await api("/api/lang", { lang: $("#setLang").value });
+  } catch (e) {
+    log(e.message, "err");
+    return;
+  }
+  location.reload();
+});
+
 $("#scan").addEventListener("click", scan);
 $("#dir").addEventListener("keydown", function (e) { if (e.key === "Enter") scan(); });
 $("#all").addEventListener("change", function () {
@@ -1804,3 +1821,320 @@ loadSettings();
 </script>
 </body>
 </html>`;
+
+// English text for the interface template. Keys are exact Russian phrases from
+// PAGE_RU; the replacement below is word-boundary aware, so a short key (such
+// as "Файл") can never eat the stem of a longer word ("Файлов").
+const PAGE_EN = [
+  ['<html lang="ru">', '<html lang="en">'],
+  ["Показать или скрыть список файлов", "Show or hide the file list"],
+  ["Настройки интерфейса хранятся локально в профиле приложения. Язык применяется сразу после перезагрузки страницы.", "Interface settings are stored locally in the application profile. The language is applied after the page reloads."],
+  ["Созданная трасса — моделирование; используйте её для проверки отчётов и печати.", "The created trace is simulated; use it to check reports and printing."],
+  ["События: км; потери, дБ; отражение, дБ; комментарий — по одной строке", "Events: km; loss, dB; reflection, dB; comment — one per line"],
+  ["Перетаскивание файлов работает в оконной версии OpenSTV: браузер не отдаёт путь к файлу", "Drag and drop works in the OpenSTV desktop app: a browser does not expose the file path"],
+  ["Для шумоподавления нужен участок между A и B не короче 10 точек", "Denoising needs a span between A and B of at least 10 points"],
+  ["Линейная аппроксимация наклона между курсорами", "Linear slope approximation between cursors"],
+  ["Разнесите курсоры A и B: обрезка идёт по их положению", "Move cursors A and B apart: cropping uses their positions"],
+  ["щелчок — выбрать событие и поставить курсор A, Shift+щелчок — курсор B", "click — select the event and set cursor A, Shift+click — cursor B"],
+  ["щелчок по графику задаёт уровень в этой точке", "click the chart to set the level at that point"],
+  ["Просмотр, редактирование и пакетная обработка OTDR-трасс (SOR/Bellcore).", "Viewing, editing and batch processing of OTDR traces (SOR/Bellcore)."],
+  ["Правка паспорта и событий, обрезка, шумоподавление, правка графика.", "Editing trace details and events, cropping, denoising, trace editing."],
+  ["Excel/CSV, печать и PDF, протоколы ВОЛС, отчёт по участку A→B.", "Excel/CSV, printing and PDF, fibre link protocols, A→B span report."],
+  ["Создание новых трасс, двунаправленный режим, пакетные преобразования.", "Creating new traces, bidirectional mode, batch transforms."],
+  ["Просмотр рефлектограмм, курсоры A/B, зум, события.", "Reflectograms, A/B cursors, zoom, events."],
+  ["Готово к работе. Выберите папку и нажмите «Сканировать».", "Ready. Choose a folder and click Scan."],
+  ["OpenSTV остановлен. Это окно можно закрыть.", "OpenSTV has stopped. You can close this window."],
+  ["Открыть папку с файлом", "Open containing folder"],
+  ["Открыть файлы трасс", "Open trace files"],
+  ["Открыть файлы…", "Open files…"],
+  ["Открыть папку…", "Open folder…"],
+  ["Создать трассу…", "Create trace…"],
+  ["Создать трассу", "Create trace"],
+  ["Сохранить изменённую копию", "Save edited copy"],
+  ["Закрыть трассу", "Close trace"],
+  ["Таблица файлов", "File list"],
+  ["Таблица событий в CSV", "Events table as CSV"],
+  ["Показать всю трассу", "Show whole trace"],
+  ["Отчёт по трассам в Excel", "Excel trace report"],
+  ["Печать текущей трассы", "Print current trace"],
+  ["Печать всех выбранных", "Print selected traces"],
+  ["Отчёт по участку A→B", "A→B span report"],
+  ["Протокол ВОЛС…", "Fibre link protocol…"],
+  ["Пакетное преобразование…", "Batch transform…"],
+  ["Параметры измерения…", "Measurement settings…"],
+  ["Свойства трассы и события…", "Trace and event properties…"],
+  ["Свойства трассы и события", "Trace and event properties"],
+  ["Двунаправленный режим", "Bidirectional mode"],
+  ["Обрезать по A/B", "Crop to A/B"],
+  ["Шумоподавитель A/B", "Denoise A/B"],
+  ["Шумоподавить A/B", "Denoise A/B"],
+  ["Правка графика: включена", "Trace editing: on"],
+  ["Правка графика сохранена: ", "Trace edit saved: "],
+  ["Правка графика", "Edit trace"],
+  ["Что умеет OpenSTV", "What OpenSTV can do"],
+  ["О программе", "About"],
+  ["Печать / PDF по выбранным", "Print / PDF selected"],
+  ["Печать / PDF", "Print / PDF"],
+  ["Показать всю трассу", "Show whole trace"],
+  ["Зум 1:1", "Zoom 1:1"],
+  ["Зум +", "Zoom +"],
+  ["Зум −", "Zoom −"],
+  ["Приблизить", "Zoom in"],
+  ["Отдалить", "Zoom out"],
+  ["Папка с трассами или файл", "Folder with traces or a file"],
+  ["Выбрать один или несколько файлов", "Choose one or more files"],
+  ["Выбрать папку", "Choose folder"],
+  ["Сканировать папку", "Scan folder"],
+  ["Папка не выбрана", "No folder selected"],
+  ["Окно данных, км", "Data window, km"],
+  ["Дистанция, м", "Distance, m"],
+  ["Затухание, дБ/км", "Attenuation, dB/km"],
+  ["Отражение, дБ", "Reflection, dB"],
+  ["Потери, дБ", "Loss, dB"],
+  ["Длина волны, нм", "Wavelength, nm"],
+  ["Импульс, нс", "Pulse, ns"],
+  ["Время накопления, с", "Averaging time, s"],
+  ["Ширина сглаживания, точек", "Smoothing width, points"],
+  ["Курсоры: —", "Cursors: —"],
+  ["Курсоры: A: ", "Cursors: A: "],
+  ["обратная трасса", "reverse trace"],
+  ["Двунаправленное сравнение", "Bidirectional comparison"],
+  ["Отражение пр./обр.", "Reflection fwd/rev"],
+  ["Прямые, дБ", "Forward, dB"],
+  ["Обратные, дБ", "Reverse, dB"],
+  ["Средние, дБ", "Average, dB"],
+  ["Параметры измерения записаны: ", "Measurement settings written: "],
+  ["Параметры измерения…", "Measurement settings…"],
+  ["Параметры", "Parameters"],
+  ["Расстояние, км", "Distance, km"],
+  ["Дата и время (UTC)", "Date and time (UTC)"],
+  ["Дата измерения (UTC)", "Measurement date (UTC)"],
+  ["Дата измерения", "Measurement date"],
+  ["Показатель преломления", "Refractive index"],
+  ["Начало (A)", "Start (A)"],
+  ["Конец (B)", "End (B)"],
+  ["Серийный номер", "Serial number"],
+  ["Паспорт трассы", "Trace details"],
+  ["Операции с трассой", "Trace operations"],
+  ["Куда сохранить копию", "Where to save the copy"],
+  ["Куда сохранить результат", "Where to save the result"],
+  ["Куда сохранить отчёт", "Where to save the report"],
+  ["Куда сохранить", "Where to save"],
+  ["рядом с исходным файлом", "next to the source file"],
+  ["Сохранена копия: ", "Copy saved: "],
+  ["Сохранённые поля сброшены", "Saved fields reset"],
+  ["Сбросить сохранённые поля", "Reset saved fields"],
+  ["Сохранить выбранное", "Save selected"],
+  ["Удалить выбранное", "Delete selected"],
+  ["Сохранить правку", "Save edit"],
+  ["Автоподбор обратной", "Auto-match reverse"],
+  ["только план (dry-run)", "plan only (dry-run)"],
+  ["Применить параметры измерения", "Apply measurement settings"],
+  ["Применить к выбранным", "Apply to selected"],
+  ["Папка результата", "Output folder"],
+  ["Сдвиг даты, суток", "Date shift, days"],
+  ["Волокна с номера", "Fibres starting at"],
+  ["Шаблон имени файла", "File name template"],
+  ["Отчёты и документация", "Reports and documentation"],
+  ["Отчёты и протоколы", "Reports and protocols"],
+  ["Экспорт Excel по выбранным", "Export selected to Excel"],
+  ["Экспорт CSV по выбранным", "Export selected to CSV"],
+  ["Excel и CSV", "Excel and CSV"],
+  ["Excel-файл", "Excel file"],
+  ["CSV-файл", "CSV file"],
+  ["Участок A→B (GPON)", "A→B span (GPON)"],
+  ["или км", "or km"],
+  ["Отчёт по участку в Excel", "Excel span report"],
+  ["Протокол ВОЛС (РД 45.156-2000)", "Fibre link protocol (RD 45.156-2000)"],
+  ["ВОЛС-РД-4 — затухание волокон", "FOC-RD-4 — fibre attenuation"],
+  ["ВОЛС-РД-6 — рефлектометрия", "FOC-RD-6 — reflectometry"],
+  ["ВОЛС-ПТЭ-8 — приёмка участка", "FOC-PTE-8 — span acceptance"],
+  ["потери конечного события: не задано", "far-end loss: not set"],
+  ["потери конечного события: включать в итог", "far-end loss: include in total"],
+  ["потери конечного события: не включать", "far-end loss: exclude from total"],
+  ["задать по норме", "set by standard"],
+  ["Объект / участок", "Site / span"],
+  ["Создать протокол", "Create protocol"],
+  ["Создание новой рефлектограммы", "Create a new reflectogram"],
+  ["Смоделированная трасса", "Simulated trace"],
+  ["куда записать", "where to write"],
+  ["Имя файла", "File name"],
+  ["показывать таблицу файлов", "show the file list"],
+  ["LSA: линейная аппроксимация наклона", "LSA: linear slope approximation"],
+  ["пропорции графика 4:1 (иначе 1:1)", "chart aspect 4:1 (otherwise 1:1)"],
+  ["сетка графика", "chart grid"],
+  ["номера событий на графике", "event numbers on the chart"],
+  ["0; 0.3; -50; разъём&#10;1.5; 0.25; -60; муфта", "0; 0.3; -50; connector&#10;1.5; 0.25; -60; splice"],
+  ["Отпустите файлы или папку с трассами", "Drop files or a folder with traces"],
+  ["выбрано событие №", "event No. "],
+  ["новое событие", "new event"],
+  ["Сначала выберите событие в таблице", "Select an event in the table first"],
+  ["Удалить событие №", "Delete event No. "],
+  ["События сохранены: ", "Events saved: "],
+  ["сводка прибора не пересчитана", "instrument summary not recalculated"],
+  ["изменено точек: ", "points changed: "],
+  ["Обрезано: ", "Cropped: "],
+  ["Шумоподавление: ", "Denoised: "],
+  ["Обратная подобрана: ", "Reverse trace matched: "],
+  ["Двунаправленный режим: ", "Bidirectional mode: "],
+  ["Выберите обратную трассу", "Choose the reverse trace"],
+  ["Протокол рефлектограммы: ", "Reflectogram report: "],
+  ["OpenSTV __VERSION__ · сформировано ", "OpenSTV __VERSION__ · generated "],
+  ["Рефлектограмма", "Reflectogram"],
+  ["Ничего не выбрано", "Nothing selected"],
+  ["Печать: ", "Printing: "],
+  ["пропущено файлов: ", "files skipped: "],
+  ["пропущено: ", "skipped: "],
+  ["Показаны первые ", "Showing the first "],
+  [" — уточните папку", " — narrow the folder"],
+  ["Найдено: ", "Found: "],
+  ["Читаю выбранные файлы: ", "Reading selected files: "],
+  ["Сканирую ", "Scanning "],
+  ["Выберите папку или файлы", "Choose a folder or files"],
+  ["Экспорт отменён", "Export cancelled"],
+  ["Экспорт: ", "Exporting: "],
+  ["Готово: ", "Done: "],
+  ["Укажите папку результата", "Specify the output folder"],
+  ["Планирую", "Planning"],
+  ["Обрабатываю", "Processing"],
+  ["Обрабатываю", "Processing"],
+  ["Записано", "Written"],
+  ["…ещё ", "…and "],
+  ["Отчёт по участку: ", "Span report: "],
+  ["Протокол: ", "Protocol: "],
+  ["Откройте его в Word или распечатайте.", "Open it in Word or print it."],
+  ["Строка событий ", "Event line "],
+  [": не понимаю расстояние", ": cannot parse the distance"],
+  ["Создана трасса: ", "Trace created: "],
+  ["Папка с трассами", "Folder with traces"],
+  ["Выберите файлы трасс", "Choose trace files"],
+  ["Файлов: ", "Files: "],
+  [" · выбрано: ", " · selected: "],
+  [" · событий: ", " · events: "],
+  [" · пропущено: ", " · skipped: "],
+  [" · трасс ", " · traces "],
+  [" · точек ", " · points "],
+  [" · событий ", " · events "],
+  [" · всего ", " · total "],
+  [" · окно ", " · window "],
+  [" · прямая ", " · forward "],
+  [" · сопоставлено ", " · matched "],
+  [" (допуск ", " (tolerance "],
+  ["операции применяются к участку A…B (", "operations apply to the A…B span ("],
+  ["пропуск: ", "skipped: "],
+  ["Печать / PDF", "Print / PDF"],
+  ["Печать", "Print"],
+  ["Открыть", "Open"],
+  ["Сохранить", "Save"],
+  ["Сканировать", "Scan"],
+  ["Настройки…", "Settings…"],
+  ["Настройки", "Settings"],
+  ["Свойства", "Properties"],
+  ["Отчёты", "Reports"],
+  ["Отчёт", "Report"],
+  ["Журнал", "Log"],
+  ["Справка", "Help"],
+  ["Сервис", "Tools"],
+  ["Таблица", "Files"],
+  ["Дата", "Date"],
+  ["Тип", "Type"],
+  ["Событие", "Event"],
+  ["События", "Events"],
+  ["Потери", "Loss"],
+  ["Отражение", "Reflection"],
+  ["Комментарий", "Comment"],
+  ["Кабель", "Cable"],
+  ["Волокно", "Fibre"],
+  ["Оператор", "Operator"],
+  ["Прибор", "Instrument"],
+  ["Разрешение", "Resolution"],
+  ["Накоплений", "Averages"],
+  ["Время накопления", "Averaging time"],
+  ["Полные потери", "Total loss"],
+  ["Сводка прибора", "Instrument summary"],
+  ["приборная, события не правились", "instrument, events not edited"],
+  ["Длина окна данных", "Data window length"],
+  ["Длина волокна", "Fibre length"],
+  ["Число точек", "Points"],
+  ["Длина волны", "Wavelength"],
+  ["Импульс", "Pulse"],
+  ["Формат", "Format"],
+  ["Файл", "File"],
+  ["Папка", "Folder"],
+  ["подпапки", "subfolders"],
+  ["Открыть папку", "Open folder"],
+  ["Создать трассу", "Create trace"],
+  ["Закрыть", "Close"],
+  ["Добавить", "Add"],
+  ["Точек", "Points"],
+  ["ПО", "Software"],
+  ["Вид", "View"],
+  ["Выход", "Exit"],
+  ["№", "No."],
+  [" нм", " nm"],
+  [" нс", " ns"],
+  [" дБ/км", " dB/km"],
+  [" дБ", " dB"],
+  [" км", " km"],
+  [" мм", " mm"],
+  [" м", " m"],
+  [" с", " s"],
+  ["ru-RU", "en-GB"],
+  // Fragments that the phrase list above does not cover on its own: dialog
+  // headings without an ellipsis, bare units in chart labels, and the two
+  // multi-line Help alerts.
+  ["Пакетное преобразование", "Batch transform"],
+  ["1 или -1", "1 or -1"],
+  ["Организация", "Organisation"],
+  ["дБ/км", "dB/km"],
+  ["Язык / Language", "Language"],
+  ["Русский", "Russian"],
+  ["не найдена", "not found"],
+  ["точек", "points"],
+  ["событий", "events"],
+  ["трасс", "traces"],
+  ["Файлов", "Files"],
+  ["Трасс", "Traces"],
+  ["План", "Plan"],
+  ["ошибок", "errors"],
+  ["из", "of"],
+  ["просмотр рефлектограммы", "reflectogram view"],
+  [">м</text>", ">m</text>"],
+  [">дБ</text>", ">dB</text>"],
+  [
+    "OpenSTV __VERSION__\\nПросмотр, редактирование и пакетная обработка OTDR-трасс (SOR/Bellcore).\\n\\nФайлы SOR читаются напрямую.",
+    "OpenSTV __VERSION__\\nViewing, editing and batch processing of OTDR traces (SOR/Bellcore).\\n\\nThe SOR format is read natively.",
+  ],
+  [
+    "Просмотр рефлектограмм, курсоры A/B, зум, события.\\nПравка паспорта и событий, обрезка, шумоподавление, правка графика.\\nExcel/CSV, печать и PDF, протоколы ВОЛС, отчёт по участку A→B.\\nСоздание новых трасс, двунаправленный режим, пакетные преобразования.",
+    "Reflectograms, A/B cursors, zoom, events.\\nEditing trace details and events, cropping, denoising, trace editing.\\nExcel/CSV, printing and PDF, fibre link protocols, A→B span report.\\nCreating traces, bidirectional mode, batch transforms.",
+  ],
+];
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function translatePage(html, pairs) {
+  let out = html;
+  // Longest phrase first: "Открыть файлы…" must win over "Открыть".
+  const ordered = pairs.slice().sort((a, b) => b[0].length - a[0].length);
+  for (const [ru, en] of ordered) {
+    const re = new RegExp(`(?<![\\p{L}])${escapeRegExp(ru)}(?![\\p{L}])`, "gu");
+    out = out.replace(re, en);
+  }
+  return out;
+}
+
+let pageEnCache = null;
+
+// Render the interface in the requested language. Russian is the source
+// template, so a phrase missing from PAGE_EN stays visible instead of
+// disappearing; the test suite asserts that no Cyrillic leaks into English.
+export function renderPage(lang) {
+  if (normalizeLang(lang) !== "en") return PAGE_RU;
+  if (pageEnCache === null) pageEnCache = translatePage(PAGE_RU, PAGE_EN);
+  return pageEnCache;
+}
+
+export const PAGE = PAGE_RU;

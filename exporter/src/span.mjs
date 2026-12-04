@@ -1,6 +1,8 @@
 // Event lookup for the GPON span report. A condition is either an event number
 // or an object { number, type, distanceM, toleranceM, fromM, toM }. Conditions
 // are matched against the events sorted by distance; the first match wins.
+import { translator } from "./i18n.mjs";
+
 export function eventKind(event) {
   const first = String(event?.typeRaw ?? "")[0];
   if (first === "0") return "loss";
@@ -56,25 +58,29 @@ export function findEventByCondition(events, condition) {
   return candidates[0] ?? null;
 }
 
-export function eventConditionLabel(condition) {
+export function eventConditionLabel(condition, lang = "ru") {
+  const t = translator(lang);
   if (typeof condition === "number" || typeof condition === "string") {
-    return `событие ${condition}`;
+    return t("report.condition.event", { n: condition });
   }
-  if (!condition || typeof condition !== "object") return "любое событие";
+  if (!condition || typeof condition !== "object") return t("report.condition.any");
   const number = asNumber(condition.number);
-  if (number != null) return `событие ${number}`;
+  if (number != null) return t("report.condition.event", { n: number });
   const parts = [];
-  if (condition.type) parts.push(`тип ${condition.type}`);
+  if (condition.type) parts.push(t("report.condition.type", { type: condition.type }));
   const distance = asNumber(condition.distanceM);
-  if (distance != null) parts.push(`расстояние ${(distance / 1000).toFixed(3)} км`);
+  if (distance != null) parts.push(t("report.condition.distance", { km: (distance / 1000).toFixed(3) }));
   const from = asNumber(condition.fromM);
   const to = asNumber(condition.toM);
   if (from != null || to != null) {
     parts.push(
-      `диапазон ${from == null ? "0" : (from / 1000).toFixed(3)}–${to == null ? "…" : (to / 1000).toFixed(3)} км`
+      t("report.condition.range", {
+        from: from == null ? "0" : (from / 1000).toFixed(3),
+        to: to == null ? "…" : (to / 1000).toFixed(3),
+      })
     );
   }
-  return parts.length ? parts.join(", ") : "любое событие";
+  return parts.length ? parts.join(", ") : t("report.condition.any");
 }
 
 // Loss between two events: splice loss of every event after A up to B plus the

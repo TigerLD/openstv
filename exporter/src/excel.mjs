@@ -4,8 +4,10 @@ import { renderTracePng } from "./chartpng.mjs";
 import { writeFileExclusive } from "./paths.mjs";
 import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
 import { fiberLoss } from "./fiber.mjs";
-import { SUMMARY_STALE_TEXT, noticeText, reportNotices, summaryNotRecalculated } from "./notices.mjs";
+import { noticeText, reportNotices, summaryNotRecalculated } from "./notices.mjs";
 import { DASH } from "./format.mjs";
+import { translator } from "./i18n.mjs";
+import { decodeEventType } from "./sor.mjs";
 
 const THIN = { style: "thin", color: { argb: "FF9E9E9E" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
@@ -13,15 +15,17 @@ const HEADER_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFDDE
 const TITLE_FONT = { bold: true, size: 14 };
 const LABEL_FONT = { bold: true };
 
-const EVENT_COLUMNS = [
-  { header: "№", key: "number", width: 6 },
-  { header: "Тип", key: "type", width: 22 },
-  { header: "Дистанция, км", key: "distance", width: 16 },
-  { header: "Потери, дБ", key: "splice", width: 14 },
-  { header: "Отражение, дБ", key: "reflection", width: 16 },
-  { header: "Затухание, дБ/км", key: "slope", width: 18 },
-  { header: "Комментарий", key: "comment", width: 32 },
-];
+function eventColumns(t) {
+  return [
+    { header: t("report.csv.number"), key: "number", width: 6 },
+    { header: t("report.csv.type"), key: "type", width: 22 },
+    { header: t("report.csv.distanceKm"), key: "distance", width: 16 },
+    { header: t("report.csv.lossDb"), key: "splice", width: 14 },
+    { header: t("report.csv.reflectionDb"), key: "reflection", width: 16 },
+    { header: t("report.csv.slope"), key: "slope", width: 18 },
+    { header: t("report.csv.comment"), key: "comment", width: 32 },
+  ];
+}
 
 function fmtDate(d) {
   const p = (n) => String(n).padStart(2, "0");
@@ -38,45 +42,45 @@ function styleHeader(row) {
   row.height = 28;
 }
 
-function addInfo(ws, model) {
+function addInfo(ws, model, t, lang) {
   const fl = fiberLoss(model);
   const rows = [
-    ["Имя файла", model.file],
-    ["Дата и время измерения", fmtDate(model.date)],
-    ["Длина волны, нм", model.wavelengthNm],
-    ["Длина волокна, км", fl.lengthM == null ? "—" : +(fl.lengthM / 1000).toFixed(3)],
-    ["Длина окна данных, км", +(model.rangeM / 1000).toFixed(3)],
-    ["Разрешение, м", +model.resolutionM.toFixed(3)],
-    ["Число точек", model.points],
-    ["Импульс, нс", model.pulseNs.join(" / ")],
-    ["Показатель преломления", +model.ior.toFixed(5)],
-    ["Затухание обратного рассеяния, дБ", +model.backscatterDb.toFixed(2)],
-    ["Кабель", model.gen.cableId],
-    ["Волокно", model.gen.fiberId],
-    ["Начало (A)", model.gen.locationA],
-    ["Конец (B)", model.gen.locationB],
-    ["Оператор", model.gen.operator],
-    ["Комментарий", model.gen.comment],
-    ["Примечание", noticeText(model) || "—"],
-    ["Потери расчётные, дБ", fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)],
-    ["Потери конечного события, дБ", fl.endEventLossDb == null || fl.endEventLossDb === 0
+    [t("report.info.file"), model.file],
+    [t("report.info.dateTime"), fmtDate(model.date)],
+    [t("report.info.wavelength"), model.wavelengthNm],
+    [t("report.info.fiberLength"), fl.lengthM == null ? "—" : +(fl.lengthM / 1000).toFixed(3)],
+    [t("report.info.window"), +(model.rangeM / 1000).toFixed(3)],
+    [t("report.info.resolution"), +model.resolutionM.toFixed(3)],
+    [t("report.info.points"), model.points],
+    [t("report.info.pulse"), model.pulseNs.join(" / ")],
+    [t("report.info.ior"), +model.ior.toFixed(5)],
+    [t("report.info.backscatter"), +model.backscatterDb.toFixed(2)],
+    [t("report.info.cable"), model.gen.cableId],
+    [t("report.info.fiber"), model.gen.fiberId],
+    [t("report.info.locationA"), model.gen.locationA],
+    [t("report.info.locationB"), model.gen.locationB],
+    [t("report.info.operator"), model.gen.operator],
+    [t("report.info.comment"), model.gen.comment],
+    [t("report.info.notice"), noticeText(model, lang) || "—"],
+    [t("report.info.computedLoss"), fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)],
+    [t("report.info.endLoss"), fl.endEventLossDb == null || fl.endEventLossDb === 0
       ? "—"
       : +fl.endEventLossDb.toFixed(3)],
-    ["Включение потерь конечного события", fl.endEventLossChoice == null
-      ? "не задано (endEventLoss)"
-      : fl.endEventLossChoice === "include" ? "включены в итог" : "не включены в итог"],
-    ["Потери приборные, дБ", fl.instrumentDb == null ? "—" : +fl.instrumentDb.toFixed(3)],
-    ["Общие потери, дБ", fl.mainDb == null
+    [t("report.info.endLossChoice"), fl.endEventLossChoice == null
+      ? t("report.info.endLossNotSet")
+      : fl.endEventLossChoice === "include" ? t("report.info.endLossIncluded") : t("report.info.endLossExcluded")],
+    [t("report.info.instrumentLoss"), fl.instrumentDb == null ? "—" : +fl.instrumentDb.toFixed(3)],
+    [t("report.info.totalLoss"), fl.mainDb == null
       ? "—"
-      : `${fl.mainDb.toFixed(3)} (${fl.mainSource === "instrument" ? "прибор" : "расчёт"})${
-          fl.endEventLossPending ? "; итог не определён — endEventLoss не задан" : ""
+      : `${fl.mainDb.toFixed(3)} (${fl.mainSource === "instrument" ? t("report.info.mainInstrument") : t("report.info.mainComputed")})${
+          fl.endEventLossPending ? t("report.info.endLossPending") : ""
         }`],
-    ["Сводка прибора", summaryNotRecalculated(model) ? SUMMARY_STALE_TEXT : "приборная, события не правились"],
-    ["Рефлектометр", model.sup.otdr],
-    ["Модуль", model.sup.module],
-    ["Модуль S/N", model.sup.moduleSerial],
-    ["Рефлектометр S/N", model.sup.otdrSerial],
-    ["Версия ПО", model.sup.software],
+    [t("report.info.summary"), summaryNotRecalculated(model) ? t("report.notice.stale") : t("report.info.summaryInstrument")],
+    [t("report.info.otdr"), model.sup.otdr],
+    [t("report.info.module"), model.sup.module],
+    [t("report.info.moduleSerial"), model.sup.moduleSerial],
+    [t("report.info.otdrSerial"), model.sup.otdrSerial],
+    [t("report.info.software"), model.sup.software],
   ];
   for (const [label, value] of rows) {
     const r = ws.addRow([label, value]);
@@ -88,13 +92,13 @@ function addInfo(ws, model) {
   }
 }
 
-function addEvents(ws, model) {
-  const header = ws.addRow(EVENT_COLUMNS.map((c) => c.header));
+function addEvents(ws, model, t, lang) {
+  const header = ws.addRow(eventColumns(t).map((c) => c.header));
   styleHeader(header);
   for (const e of model.events) {
     const row = ws.addRow([
       e.number,
-      e.type,
+      decodeEventType(e.typeRaw, lang),
       +(e.distanceM / 1000).toFixed(6),
       e.spliceLossDb == null ? DASH : +e.spliceLossDb.toFixed(3),
       e.reflectionLossDb == null ? DASH : +e.reflectionLossDb.toFixed(3),
@@ -113,44 +117,45 @@ function addEvents(ws, model) {
   if (last) {
     const fl = fiberLoss(model);
     if (fl.instrumentDb != null) {
-      const row = ws.addRow(["", "Итого потерь (прибор), дБ", "", +fl.instrumentDb.toFixed(3)]);
+      const row = ws.addRow(["", t("report.total.instrument"), "", +fl.instrumentDb.toFixed(3)]);
       row.getCell(2).font = LABEL_FONT;
       row.getCell(4).font = LABEL_FONT;
       row.eachCell((cell) => (cell.border = BORDER));
     }
-    const row = ws.addRow(["", "Итого потерь (расчёт), дБ", "", fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)]);
+    const row = ws.addRow(["", t("report.total.computed"), "", fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)]);
     row.getCell(2).font = LABEL_FONT;
     row.getCell(4).font = LABEL_FONT;
     row.eachCell((cell) => (cell.border = BORDER));
   }
 }
 
-function addTraceSheet(wb, model, sheetName) {  const ws = wb.addWorksheet(sheetName ?? safeSheetName(model.file));
+function addTraceSheet(wb, model, sheetName, t, lang) {
+  const ws = wb.addWorksheet(sheetName ?? safeSheetName(model.file, new Set(), t));
   ws.columns = [
     { width: 32 },
     { width: 42 },
-    ...EVENT_COLUMNS.slice(2).map((c) => ({ width: c.width })),
+    ...eventColumns(t).slice(2).map((c) => ({ width: c.width })),
   ];
-  const title = ws.addRow(["Отчет по трассе"]);
+  const title = ws.addRow([t("report.title.trace")]);
   title.font = TITLE_FONT;
   ws.mergeCells(title.number, 1, title.number, 7);
   ws.addRow([]);
-  const notices = reportNotices(model);
+  const notices = reportNotices(model, lang);
   if (notices.length) {
     const alert = ws.addRow([notices.map((n) => n.text).join(" ")]);
     alert.font = { bold: true, color: { argb: "FFB00020" } };
     ws.mergeCells(alert.number, 1, alert.number, 7);
   }
-  addInfo(ws, model);
+  addInfo(ws, model, t, lang);
   ws.addRow([]);
-  const h = ws.addRow(["События"]);
+  const h = ws.addRow([t("report.title.events")]);
   h.font = LABEL_FONT;
   ws.addRow([]);
-  addEvents(ws, model);
+  addEvents(ws, model, t, lang);
 
   if (Array.isArray(model.trace) && model.trace.length > 1) {
     ws.addRow([]);
-    const cap = ws.addRow(["Рефлектограмма (по вертикали — дБ, по горизонтали — м)"]);
+    const cap = ws.addRow([t("report.caption")]);
     cap.font = LABEL_FONT;
     const topRow = ws.rowCount;
     for (let i = 0; i < 17; i++) ws.addRow([]);
@@ -168,11 +173,13 @@ function addTraceSheet(wb, model, sheetName) {  const ws = wb.addWorksheet(sheet
 
 // One row per event across every trace: useful for sorting and filtering
 // splices, connectors and reflective events on a whole cable.
-function addEventSummarySheet(wb, models) {
-  const ws = wb.addWorksheet("События");
+function addEventSummarySheet(wb, models, t, lang) {
+  const ws = wb.addWorksheet(t("report.sheet.events"));
   const header = ws.addRow([
-    "Файл", "Дата", "Кабель", "Волокно", "№", "Тип",
-    "Дистанция, км", "Потери, дБ", "Отражение, дБ", "Затухание, дБ/км", "Комментарий",
+    t("report.csv.file"), t("report.csv.date"), t("report.csv.cable"), t("report.csv.fiber"),
+    t("report.csv.number"), t("report.csv.type"), t("report.csv.distanceKm"),
+    t("report.csv.lossDb"), t("report.csv.reflectionDb"), t("report.csv.slope"),
+    t("report.csv.comment"),
   ]);
   styleHeader(header);
   ws.columns = [
@@ -187,7 +194,7 @@ function addEventSummarySheet(wb, models) {
         m.gen.cableId,
         m.gen.fiberId,
         e.number,
-        e.type,
+        decodeEventType(e.typeRaw, lang),
         +(e.distanceM / 1000).toFixed(6),
         e.spliceLossDb == null ? DASH : +e.spliceLossDb.toFixed(3),
         e.reflectionLossDb == null ? DASH : +e.reflectionLossDb.toFixed(3),
@@ -205,12 +212,12 @@ function addEventSummarySheet(wb, models) {
   return ws;
 }
 
-function safeSheetName(name, used = new Set()) {
+function safeSheetName(name, used = new Set(), t = translator("ru")) {
   let base = String(name ?? "").trim();
-  base = base.replace(/\.[^.]+$/, "").trim() || "Трасса";
+  base = base.replace(/\.[^.]+$/, "").trim() || t("report.sheet.defaultName");
   base = base.replace(/[\\/?*[\]:]/g, "_").replace(/[\u0000-\u001f]/g, "").trim();
   base = base.replace(/^'+|'+$/g, "").trim();
-  base = base.slice(0, 31).trim() || "Трасса";
+  base = base.slice(0, 31).trim() || t("report.sheet.defaultName");
   if (/^history$/i.test(base)) base = `_${base}`;
   let candidate = base;
   let n = 2;
@@ -222,16 +229,18 @@ function safeSheetName(name, used = new Set()) {
   return candidate;
 }
 
-export async function buildWorkbook(models, { summary = true } = {}) {
+export async function buildWorkbook(models, { summary = true, lang = "ru" } = {}) {
+  const t = translator(lang);
   const wb = new ExcelJS.Workbook();
   wb.creator = "OpenSTV";
   wb.created = new Date();
 
   if (summary && models.length > 1) {
-    const ws = wb.addWorksheet("Сводка");
+    const ws = wb.addWorksheet(t("report.sheet.summary"));
     const cols = [
-      "Файл", "Дата", "Длина волны, нм", "Кабель", "Волокно", "Длина волокна, км",
-      "Окно данных, км", "Импульс, нс", "Событий", "Оператор", "S/N", "CRC", "Примечание",
+      t("report.csv.file"), t("report.csv.date"), t("report.csv.wavelength"), t("report.csv.cable"),
+      t("report.csv.fiber"), t("report.info.fiberLength"), t("report.info.window"), t("report.info.pulse"),
+      t("report.info.events"), t("report.csv.operator"), "S/N", "CRC", t("report.info.notice"),
     ];
     ws.addRow(cols);
     styleHeader(ws.getRow(1));
@@ -255,17 +264,20 @@ export async function buildWorkbook(models, { summary = true } = {}) {
         m.gen.operator,
         m.sup.otdrSerial,
         m.checksumOk ? "OK" : "—",
-        noticeText(m) || "—",
+        noticeText(m, lang) || "—",
       ]);
       row.eachCell((cell) => (cell.border = BORDER));
     }
     ws.views = [{ state: "frozen", ySplit: 1 }];
-    addEventSummarySheet(wb, models);
+    addEventSummarySheet(wb, models, t, lang);
   }
 
-  const usedSheets = new Set(["сводка", "события"]);
+  const usedSheets = new Set([
+    t("report.sheet.summary").toLowerCase(),
+    t("report.sheet.events").toLowerCase(),
+  ]);
   for (const m of models) {
-    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets));
+    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets, t), t, lang);
   }
   return wb;
 }
@@ -279,21 +291,27 @@ export async function writeWorkbook(path, models, opts) {
 // Loss between two events selected by number, type, distance or range,
 // including fibre attenuation of every span in between. Mirrors the extended
 // report for GPON sections.
-export async function writeSpanReport(path, models, { eventA = 1, eventB = 2 } = {}) {
+export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, lang = "ru" } = {}) {
+  const t = translator(lang);
   const wb = new ExcelJS.Workbook();
   wb.creator = "OpenSTV";
   wb.created = new Date();
-  const ws = wb.addWorksheet("Участок A-B");
+  const ws = wb.addWorksheet(t("report.sheet.span"));
   const title = ws.addRow([
-    `Потери на участке: ${eventConditionLabel(eventA)} → ${eventConditionLabel(eventB)}`,
+    t("report.title.span", {
+      a: eventConditionLabel(eventA, lang),
+      b: eventConditionLabel(eventB, lang),
+    }),
   ]);
   title.font = TITLE_FONT;
   ws.mergeCells(title.number, 1, title.number, 10);
   ws.addRow([]);
 
   const header = ws.addRow([
-    "Файл", "Дата", "Длина волны, нм", "Кабель", "Волокно",
-    "A, км", "B, км", "Длина участка, км", "Потери участка, дБ", "Затухание, дБ/км",
+    t("report.span.header.file"), t("report.span.header.date"), t("report.span.header.wavelength"),
+    t("report.span.header.cable"), t("report.span.header.fiber"), t("report.span.header.aKm"),
+    t("report.span.header.bKm"), t("report.span.header.lengthKm"), t("report.span.header.lossDb"),
+    t("report.span.header.slope"),
   ]);
   styleHeader(header);
   ws.columns = [

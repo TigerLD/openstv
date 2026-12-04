@@ -8,6 +8,7 @@ import { writeWorkbook } from "./excel.mjs";
 import { writeEventsCsv } from "./csv.mjs";
 import { refuseSymlink } from "./paths.mjs";
 import { updateSor, readMetadata } from "./writer.mjs";
+import { translator } from "./i18n.mjs";
 
 export const SOR_EXT = new Set([".sor", ".msor", ".csor", ".trc"]);
 
@@ -79,20 +80,20 @@ export function traceRow(model) {
   };
 }
 
-export async function exportXlsx(out, models) {
+export async function exportXlsx(out, models, lang = "ru") {
   const abs = resolve(out);
   mkdirSync(dirname(abs), { recursive: true });
-  return writeWorkbook(abs, models, { summary: models.length > 1 });
+  return writeWorkbook(abs, models, { summary: models.length > 1, lang });
 }
 
-export function exportCsv(out, models) {
+export function exportCsv(out, models, lang = "ru") {
   const abs = resolve(out);
   mkdirSync(dirname(abs), { recursive: true });
-  return writeEventsCsv(abs, models);
+  return writeEventsCsv(abs, models, lang);
 }
 
 // "2025-01-31 10:20" / "2025-01-31T10:20:30" / "31.01.2025 10:20" — interpreted as UTC.
-export function parseDateArg(value) {
+export function parseDateArg(value, lang = "ru") {
   const s = String(value).trim();
   let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(s);
   if (m) {
@@ -104,7 +105,7 @@ export function parseDateArg(value) {
     const [, d, mo, y, h = 0, mi = 0, se = 0] = m;
     return Math.floor(Date.UTC(+y, +mo - 1, +d, +h, +mi, +se) / 1000);
   }
-  throw new Error(`не понимаю дату "${value}" (ожидается ГГГГ-ММ-ДД или ДД.ММ.ГГГГ, время UTC)`);
+  throw new Error(translator(lang)("core.badDate", { value }));
 }
 
 export function applyTemplate(tpl, vars) {
@@ -113,13 +114,13 @@ export function applyTemplate(tpl, vars) {
 
 // New traces are never allowed to replace an existing file: the operator
 // keeps the original and decides what to do with the previous result.
-export function writeNewFile(target, data) {
+export function writeNewFile(target, data, lang = "ru") {
   refuseSymlink(target);
   try {
     writeFileSync(target, data, { flag: "wx" });
   } catch (e) {
     if (e.code === "EEXIST") {
-      const err = new Error(`файл уже существует: ${basename(target)}`);
+      const err = new Error(translator(lang)("core.exists", { name: basename(target) }));
       err.code = "EEXIST";
       throw err;
     }
@@ -169,8 +170,10 @@ export function transformFiles(files, opts) {
     template,
     dryRun = false,
     onProgress,
+    lang = "ru",
   } = opts;
 
+  const t = translator(lang);
   const target = resolve(outDir);
   if (!dryRun) mkdirSync(target, { recursive: true });
 
@@ -193,35 +196,35 @@ export function transformFiles(files, opts) {
       try {
         meta = readMetadata(buf);
       } catch (e) {
-        throw new Error(`не читается для записи: ${e.message}`);
+        throw new Error(t("core.notReadable", { error: e.message }));
       }
-      if (!meta) throw new Error("нет блока GenParams (не SOR v2?)");
+      if (!meta) throw new Error(t("core.noGen"));
 
       const edits = { ...fields };
       if (ior !== undefined && ior !== "") {
         const n = Number(ior);
-        if (!(n > 1 && n < 2)) throw new Error("показатель преломления должен быть в диапазоне 1..2");
+        if (!(n > 1 && n < 2)) throw new Error(t("core.ior"));
         edits.ior = n;
       }
       if (pulseNs !== undefined && pulseNs !== "") {
         const n = Number(pulseNs);
-        if (!(n > 0 && n <= 100000)) throw new Error("длительность импульса должна быть больше 0 нс");
+        if (!(n > 0 && n <= 100000)) throw new Error(t("core.pulse"));
         edits.pulseNs = n;
       }
       if (averagingTimeS !== undefined && averagingTimeS !== "") {
         const n = Number(averagingTimeS);
-        if (!(n > 0 && n <= 86400)) throw new Error("время накопления должно быть больше 0 с");
+        if (!(n > 0 && n <= 86400)) throw new Error(t("core.averaging"));
         edits.averagingTimeS = n;
       }
       if (dateTs !== undefined) edits.timestamp = dateTs;
       else if (shiftDays !== undefined && shiftDays !== "") {
         const days = Number(shiftDays);
-        if (!Number.isFinite(days)) throw new Error("сдвиг даты должен быть числом");
+        if (!Number.isFinite(days)) throw new Error(t("core.shift"));
         if (meta.timestamp != null) edits.timestamp = meta.timestamp + Math.round(days * 86400);
       }
       if (fiberStart !== undefined && fiberStart !== "") {
         const start = Number(fiberStart);
-        if (!Number.isFinite(start)) throw new Error("начальный номер волокна должен быть числом");
+        if (!Number.isFinite(start)) throw new Error(t("core.fiberStart"));
         edits.fiberId = String(start + index);
       }
       if (fiberId !== undefined && fiberId !== "") edits.fiberId = String(fiberId);
@@ -242,13 +245,13 @@ export function transformFiles(files, opts) {
       const outName = sanitizeFileName(template ? applyTemplate(template, vars) : `${srcName}${ext}`);
       const outPath = resolve(join(target, outName));
       if (outPath !== target && !outPath.startsWith(target + sep)) {
-        throw new Error(`имя выходит за пределы папки назначения: ${outName}`);
+        throw new Error(t("core.outside", { name: outName }));
       }
 
       if (outPath.toLowerCase() === resolve(file).toLowerCase()) {
-        throw new Error("результат совпадает с исходным файлом (перезапись запрещена)");
+        throw new Error(t("core.sameAsSource"));
       }
-      if (used.has(outPath.toLowerCase())) throw new Error(`имя уже занято в этой партии: ${outName}`);
+      if (used.has(outPath.toLowerCase())) throw new Error(t("core.nameTaken", { name: outName }));
       used.add(outPath.toLowerCase());
 
       if (!dryRun) {
@@ -257,7 +260,7 @@ export function transformFiles(files, opts) {
           writeFileSync(outPath, updateSor(buf, edits), { flag: "wx" });
         } catch (e) {
           if (e.code === "EEXIST") {
-            const err = new Error(`файл уже существует: ${outName}`);
+            const err = new Error(t("core.exists", { name: outName }));
             err.code = "EEXIST";
             throw err;
           }

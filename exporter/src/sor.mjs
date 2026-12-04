@@ -4,6 +4,7 @@
 // a reader. Units follow what the instrument actually wrote; see notes/05.
 
 import { decodeField } from "./text.mjs";
+import { translator } from "./i18n.mjs";
 import { SorError } from "./errors.mjs";
 import { crc16ccitt, readBlockTable } from "./blocks.mjs";
 
@@ -198,17 +199,18 @@ function parseKeyEvents(r, block, fxd, format) {
   return { count: n, events, summary };
 }
 
-export function decodeEventType(raw) {
+export function decodeEventType(raw, lang = "ru") {
   const m = /^(.)(.)([0-9A-Fa-f]{4})L([SE])$/.exec(raw);
   if (!m) return raw;
+  const t = translator(lang);
   const [, subtype, method, code, dir] = m;
   const kind =
-    subtype === "0" ? "Потери" :
-    subtype === "1" ? "Отражение" :
-    subtype === "2" ? "Мульти" : `Тип ${subtype}`;
-  const how = method === "A" ? "авто" : method === "M" ? "ручн." : "";
-  const sentinel = code.toUpperCase() === "FFFF" ? "" : `, порог ${code}`;
-  const details = [how, sentinel.replace(/^, /, ""), dir === "E" ? "конец" : ""].filter(Boolean).join(", ");
+    subtype === "0" ? t("report.event.loss") :
+    subtype === "1" ? t("report.event.reflection") :
+    subtype === "2" ? t("report.event.multi") : t("report.event.type", { n: subtype });
+  const how = method === "A" ? t("report.event.auto") : method === "M" ? t("report.event.manual") : "";
+  const sentinel = code.toUpperCase() === "FFFF" ? "" : t("report.event.threshold", { code });
+  const details = [how, sentinel, dir === "E" ? t("report.event.end") : ""].filter(Boolean).join(", ");
   return details ? `${kind} (${details})` : kind;
 }
 

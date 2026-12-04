@@ -5,24 +5,21 @@ import { writeFileExclusive } from "./paths.mjs";
 import { fiberVerdict } from "./fiber.mjs";
 import { DASH } from "./format.mjs";
 import { reportNotices } from "./notices.mjs";
+import { decodeEventType } from "./sor.mjs";
+import { translator } from "./i18n.mjs";
 
-const KINDS = {
-  "rd-4": {
-    title: "ПРОТОКОЛ измерения затухания оптических волокон",
-    subtitle: "ВОЛС-РД-4",
-    columns: ["№", "Волокно", "Длина, км", "Затухание, дБ", "Нижняя, дБ", "Верхняя, дБ", "Норма, дБ", "Заключение"],
-  },
-  "rd-6": {
-    title: "ПРОТОКОЛ рефлектометрических измерений",
-    subtitle: "ВОЛС-РД-6",
-    columns: ["№", "Волокно", "Длина, км", "Событий", "Потери, дБ", "Нижняя, дБ", "Верхняя, дБ", "Норма, дБ", "Отражение, дБ", "Заключение"],
-  },
-  "pte-8": {
-    title: "ПРОТОКОЛ приёмки смонтированного участка ВОЛС",
-    subtitle: "ВОЛС-ПТЭ-8",
-    columns: ["№", "Волокно", "Длина, км", "Затухание, дБ", "Нижняя, дБ", "Верхняя, дБ", "Норма, дБ", "Заключение"],
-  },
-};
+const KINDS = new Set(["rd-4", "rd-6", "pte-8"]);
+
+function kindSpec(kind, t) {
+  const id = KINDS.has(kind) ? kind : "rd-4";
+  const suffix = id === "rd-4" ? "rd4" : id === "rd-6" ? "rd6" : "pte8";
+  return {
+    id,
+    title: t(`report.protocol.${suffix}.title`),
+    subtitle: t(`report.protocol.${suffix}.subtitle`),
+    columns: t(`report.protocol.${suffix}.columns`).split("|"),
+  };
+}
 
 const esc = (v) =>
   String(v ?? "")
@@ -45,7 +42,7 @@ function minReflection(model) {
 }
 
 // Simple server-side reflectogram: downsampled polyline in a 900x260 viewBox.
-function traceSvg(model, width = 900, height = 260) {
+function traceSvg(model, t, width = 900, height = 260) {
   const trace = model.trace || [];
   if (trace.length < 2) return "";
   const pad = { l: 46, r: 12, t: 12, b: 26 };
@@ -70,29 +67,30 @@ function traceSvg(model, width = 900, height = 260) {
 <rect x="0" y="0" width="${width}" height="${height}" fill="#fbfcfe"/>
 ${grid.join("")}
 <polyline points="${pts.join(" ")}" fill="none" stroke="#1f6feb" stroke-width="1.2"/>
-<text x="${pad.l}" y="${height - 8}" font-size="11" fill="#65758b">0 км</text>
-<text x="${width - pad.r}" y="${height - 8}" font-size="11" fill="#65758b" text-anchor="end">${km} км</text>
+<text x="${pad.l}" y="${height - 8}" font-size="11" fill="#65758b">0 ${t("unit.km")}</text>
+<text x="${width - pad.r}" y="${height - 8}" font-size="11" fill="#65758b" text-anchor="end">${km} ${t("unit.km")}</text>
 </svg>`;
 }
 
-function header({ org, object, cable, date, instrument }) {
+function header({ org, object, cable, date, instrument }, t) {
   return `<table class="head">
-<tr><td class="label">Организация</td><td>${esc(org)}</td><td class="label">Дата</td><td>${esc(date)}</td></tr>
-<tr><td class="label">Объект</td><td>${esc(object)}</td><td class="label">Кабель</td><td>${esc(cable)}</td></tr>
-<tr><td class="label">Прибор</td><td colspan="3">${esc(instrument)}</td></tr>
+<tr><td class="label">${t("report.protocol.org")}</td><td>${esc(org)}</td><td class="label">${t("report.protocol.date")}</td><td>${esc(date)}</td></tr>
+<tr><td class="label">${t("report.protocol.object")}</td><td>${esc(object)}</td><td class="label">${t("report.protocol.cable")}</td><td>${esc(cable)}</td></tr>
+<tr><td class="label">${t("report.protocol.instrument")}</td><td colspan="3">${esc(instrument)}</td></tr>
 </table>`;
 }
 
-function signatures() {
+function signatures(t) {
   return `<table class="sign">
-<tr><td>Измерения выполнил:</td><td class="line"></td><td class="small">подпись / Ф.И.О.</td></tr>
-<tr><td>Проверил:</td><td class="line"></td><td class="small">подпись / Ф.И.О.</td></tr>
+<tr><td>${t("report.protocol.checkedBy")}</td><td class="line"></td><td class="small">${t("report.protocol.signature")}</td></tr>
+<tr><td>${t("report.protocol.checked")}</td><td class="line"></td><td class="small">${t("report.protocol.signature")}</td></tr>
 </table>`;
 }
 
 export function buildProtocol(models, opts = {}) {
-  const kind = KINDS[opts.kind] ? opts.kind : "rd-4";
-  const spec = KINDS[kind];
+  const lang = opts.lang ?? "ru";
+  const t = translator(lang);
+  const spec = kindSpec(opts.kind, t);
   const date = opts.date || fmtDate(new Date());
   const normPerKm = Number(opts.normPerKm) > 0 ? Number(opts.normPerKm) : null;
   const instrument = models.length
@@ -104,7 +102,7 @@ export function buildProtocol(models, opts = {}) {
 
   const rows = [];
   models.forEach((m, i) => {
-    const result = fiberVerdict(m, normPerKm, { endEventLoss: opts.endEventLoss });
+    const result = fiberVerdict(m, normPerKm, { endEventLoss: opts.endEventLoss, lang });
     const km = result.lengthM == null ? null : result.lengthM / 1000;
     const kmText = km == null ? "—" : km.toFixed(3);
     const loss = result.mainDb;
@@ -113,7 +111,7 @@ export function buildProtocol(models, opts = {}) {
     const upperText = result.upperDb == null ? DASH : result.upperDb.toFixed(2);
     const norm = result.normDb;
     const verdict = result.verdict;
-    if (kind === "rd-6") {
+    if (spec.id === "rd-6") {
       const refl = minReflection(m);
       rows.push(`<tr>
 <td>${i + 1}</td><td>${esc(m.gen.fiberId)}</td><td>${kmText}</td>
@@ -131,70 +129,83 @@ export function buildProtocol(models, opts = {}) {
     }
   });
 
-  const details = kind === "rd-6"
+  const details = spec.id === "rd-6"
     ? models.map((m, i) => {
         const evRows = m.events.map((e) => `<tr>
-<td>${e.number}</td><td>${(e.distanceM / 1000).toFixed(3)}</td><td>${esc(e.type)}</td>
+<td>${e.number}</td><td>${(e.distanceM / 1000).toFixed(3)}</td><td>${esc(decodeEventType(e.typeRaw, lang))}</td>
 <td>${e.spliceLossDb == null ? DASH : e.spliceLossDb.toFixed(2)}</td><td>${e.reflectionLossDb == null ? DASH : e.reflectionLossDb.toFixed(1)}</td>
 <td>${e.slopeDbPerKm == null ? DASH : e.slopeDbPerKm.toFixed(3)}</td><td>${esc(e.comment)}</td></tr>`).join("");
+        const detailsHeaders = t("report.protocol.details.headers")
+          .split("|")
+          .map((h) => `<th>${esc(h)}</th>`)
+          .join("");
         return `<section class="trace">
 <h3>${i + 1}. ${esc(m.file)}</h3>
-<div class="traceMeta">Дата измерения: ${esc(fmtDate(m.date))} · длина волны ${m.wavelengthNm} нм ·
-импульс ${m.pulseNs.join("/")} нс · показатель преломления ${m.ior.toFixed(4)} ·
-волокно ${esc(m.gen.fiberId)}</div>
-${traceSvg(m)}
-<table class="grid"><thead><tr>
-<th>№</th><th>Расстояние, км</th><th>Тип</th><th>Потери, дБ</th><th>Отражение, дБ</th><th>Затухание, дБ/км</th><th>Комментарий</th>
-</tr></thead><tbody>${evRows}</tbody></table>
+<div class="traceMeta">${t("report.protocol.measurementDate", {
+  date: esc(fmtDate(m.date)),
+  wave: m.wavelengthNm,
+  pulse: m.pulseNs.join("/"),
+  ior: m.ior.toFixed(4),
+  fiber: esc(m.gen.fiberId),
+})}</div>
+${traceSvg(m, t)}
+<table class="grid"><thead><tr>${detailsHeaders}</tr></thead><tbody>${evRows}</tbody></table>
 </section>`;
       }).join("")
     : "";
 
-  const sources = new Set(models.map((m) => fiberVerdict(m, null, { endEventLoss: opts.endEventLoss }).mainSource));
+  const sources = new Set(models.map((m) => fiberVerdict(m, null, { endEventLoss: opts.endEventLoss, lang }).mainSource));
   const lossNote = !models.length || !sources.has("instrument")
-    ? "Затухание рассчитано как сумма потерь на событиях и затухания участков по наклону (без первого события — разъёма)."
+    ? t("report.protocol.lossNote.computed")
     : sources.has("computed")
-      ? "Затухание взято из блока KeyEvents, где прибор записал приборное значение; для остальных трасс — расчётное (события и наклон участков)."
-      : "Затухание взято из блока KeyEvents — приборное значение.";
+      ? t("report.protocol.lossNote.mixed")
+      : t("report.protocol.lossNote.instrument");
   const lossValues = models.map((m, i) => {
-    const r = fiberVerdict(m, null, { endEventLoss: opts.endEventLoss });
+    const r = fiberVerdict(m, null, { endEventLoss: opts.endEventLoss, lang });
     const parts = [];
-    if (r.instrumentDb != null) parts.push(`приборное ${r.instrumentDb.toFixed(3)} дБ (KeyEvents)`);
-    if (r.computedDb != null) parts.push(`расчётное ${r.computedDb.toFixed(3)} дБ (события и наклон)`);
+    if (r.instrumentDb != null) {
+      parts.push(t("report.protocol.lossValue.instrument", { value: r.instrumentDb.toFixed(3) }));
+    }
+    if (r.computedDb != null) {
+      parts.push(t("report.protocol.lossValue.computed", { value: r.computedDb.toFixed(3) }));
+    }
     if (r.endEventLossDb != null && r.endEventLossDb !== 0) {
       const choice =
         r.endEventLossChoice === "include"
-          ? "включены в итог"
+          ? t("report.protocol.endLoss.included")
           : r.endEventLossChoice === "exclude"
-            ? "не включены в итог"
-            : "включение в итог не задано";
-      parts.push(`потери конечного события ${r.endEventLossDb.toFixed(3)} дБ (${choice})`);
+            ? t("report.protocol.endLoss.excluded")
+            : t("report.protocol.endLoss.unset");
+      parts.push(
+        t("report.protocol.lossValue.endLoss", {
+          value: r.endEventLossDb.toFixed(3),
+          choice,
+        })
+      );
     }
-    if (parts.length === 0) parts.push("не определено: конец волокна не найден");
+    if (parts.length === 0) parts.push(t("report.protocol.lossValue.none"));
     return `${i + 1}) ${parts.join(", ")}`;
   }).join("; ");
   const endEventPending = models.some(
-    (m) => fiberVerdict(m, null, { endEventLoss: opts.endEventLoss }).endEventLossPending
+    (m) => fiberVerdict(m, null, { endEventLoss: opts.endEventLoss, lang }).endEventLossPending
   );
-  const endEventNote = endEventPending
-    ? " Настройка endEventLoss не задана: итог зависит от того, включать ли потери конечного события в бюджет."
-    : "";
+  const endEventNote = endEventPending ? t("report.protocol.endEventNote") : "";
   const verdictNotes = models
     .map((m, i) => {
-      const r = fiberVerdict(m, normPerKm, { endEventLoss: opts.endEventLoss });
+      const r = fiberVerdict(m, normPerKm, { endEventLoss: opts.endEventLoss, lang });
       return r.reason ? `${i + 1}) ${r.reason}` : null;
     })
     .filter(Boolean)
     .join("; ");
 
-  const notices = [...new Set(models.flatMap((m) => reportNotices(m).map((n) => n.text)))];
+  const notices = [...new Set(models.flatMap((m) => reportNotices(m, lang).map((n) => n.text)))];
   const noticeBlocks = notices
     .map((text) => `<div class="alert">${esc(text)}</div>`)
     .join("\n");
 
   return `<!doctype html>
-<html lang="ru"><head><meta charset="utf-8">
-<title>${esc(spec.subtitle)} · ${esc(opts.object || "протокол")}</title>
+<html lang="${lang}"><head><meta charset="utf-8">
+<title>${esc(spec.subtitle)} · ${esc(opts.object || t("report.protocol.protocolWord"))}</title>
 <style>
   @page { size: A4; margin: 15mm 12mm; }
   body { margin:0; color:#000; font:11pt/1.35 "Times New Roman", serif; }
@@ -220,20 +231,20 @@ ${traceSvg(m)}
   @media print { .trace { page-break-inside:avoid; } }
 </style></head><body>
 <h1>${esc(spec.title)}</h1>
-<h2>${esc(spec.subtitle)} · РД 45.156-2000</h2>
-${header({ org: opts.org, object: opts.object, cable: opts.cable, date, instrument })}
+<h2>${esc(spec.subtitle)} · ${esc(t("report.protocol.doc"))}</h2>
+${header({ org: opts.org, object: opts.object, cable: opts.cable, date, instrument }, t)}
 ${noticeBlocks}
 <table class="grid"><thead><tr>${spec.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
-<tbody>${rows.join("") || `<tr><td colspan="${spec.columns.length}">нет данных</td></tr>`}</tbody></table>
+<tbody>${rows.join("") || `<tr><td colspan="${spec.columns.length}">${t("report.protocol.noData")}</td></tr>`}</tbody></table>
 <div class="note">${normPerKm == null
-  ? "Норма затухания не задана. Укажите её по действующему нормативному документу перед печатью."
-  : `Норма затухания принята ${normPerKm.toFixed(2)} дБ/км; проверьте её по действующему документу.`}
+  ? t("report.protocol.normNotSet")
+  : t("report.protocol.normSet", { norm: normPerKm.toFixed(2) })}
 ${lossNote}
-<div class="note">Потери: ${lossValues}${endEventNote}</div>
-${verdictNotes ? `<div class="note">Границы затухания: нижняя — без потерь конечного события, верхняя — с ними. Причина заключения: ${verdictNotes}.</div>` : ""}</div>
+<div class="note">${t("report.protocol.lossPrefix", { values: lossValues })}${endEventNote}</div>
+${verdictNotes ? `<div class="note">${t("report.protocol.bounds", { reasons: verdictNotes })}</div>` : ""}</div>
 ${details}
-${signatures()}
-<div class="note">Сформировано OpenSTV. Проверка норм и подписи — на ответственности исполнителя.</div>
+${signatures(t)}
+<div class="note">${t("report.protocol.generated")}</div>
 </body></html>`;
 }
 

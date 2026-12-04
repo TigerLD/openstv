@@ -21,7 +21,7 @@ function request(port, { path = "/api/ping", method = "GET", headers = {} } = {}
 }
 
 test("local server requires a session token", async (t) => {
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "" });
   t.after(close);
   const port = Number(new URL(url).port);
   const base = `http://127.0.0.1:${port}`;
@@ -40,7 +40,7 @@ test("local server requires a session token", async (t) => {
 });
 
 test("foreign Origin and Host are rejected", async (t) => {
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "" });
   t.after(close);
   const port = Number(new URL(url).port);
   const base = `http://127.0.0.1:${port}`;
@@ -64,7 +64,7 @@ test("foreign Origin and Host are rejected", async (t) => {
 });
 
 test("API reads only paths selected by the user", async (t) => {
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "" });
   t.after(close);
   const base = new URL(url).origin;
   const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -98,7 +98,7 @@ test("API reads only paths selected by the user", async (t) => {
 });
 
 test("scan returns one page at a time and reports the full count", async (t) => {
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "" });
   t.after(close);
   const base = new URL(url).origin;
   const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -128,7 +128,7 @@ test("scan returns one page at a time and reports the full count", async (t) => 
 });
 
 test("scan pages through explicitly selected files", async (t) => {
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "" });
   t.after(close);
   const base = new URL(url).origin;
   const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -166,7 +166,7 @@ test("scan pages through explicitly selected files", async (t) => {
 });
 
 test("cropping writes fewer points, a shorter range and a valid CRC", async (t) => {
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "" });
   t.after(close);
   const base = new URL(url).origin;
   const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -217,7 +217,7 @@ test("cropping writes fewer points, a shorter range and a valid CRC", async (t) 
 });
 
 test("event editing writes a new trace and keeps the event list ordered", async (t) => {
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "" });
   t.after(close);
   const base = new URL(url).origin;
   const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -253,7 +253,7 @@ test("event editing writes a new trace and keeps the event list ordered", async 
 });
 
 test("trace results never overwrite a previous file or leave the chosen folder", async (t) => {
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "" });
   t.after(close);
   const base = new URL(url).origin;
   const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -316,7 +316,7 @@ test("browse uses the native dialogs injected by the desktop shell", async (t) =
       return join(fixtures, "out.xlsx");
     },
   };
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", dialogs });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", dialogs, lang: "ru", langFile: "" });
   t.after(close);
   const base = new URL(url).origin;
   const post = (path, body) =>

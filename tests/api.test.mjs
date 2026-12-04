@@ -15,7 +15,7 @@ import { readTraceData } from "../exporter/src/writer.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 
 async function setup(t) {
-  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token" });
+  const { url, token, close } = await startGui({ port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "" });
   t.after(close);
   const base = new URL(url).origin;
   const dir = mkdtempSync(join(tmpdir(), "openstv-api-"));

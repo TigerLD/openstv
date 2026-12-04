@@ -7,6 +7,7 @@
 // Reports must use the second one. When there is no reflective last event the
 // length is unknown and no verdict may be given.
 import { eventKind } from "./span.mjs";
+import { translator } from "./i18n.mjs";
 
 function sortedEvents(model) {
   return (model?.events ?? []).slice().sort((a, b) => a.distanceM - b.distanceM);
@@ -121,19 +122,25 @@ export function fiberLoss(model, opts = {}) {
 // the upper bound fits, it passes. Only when the norm falls between the bounds
 // does the far-end loss decide, so the result needs an explicit check.
 export function fiberVerdict(model, normPerKm, opts = {}) {
+  const t = translator(opts.lang);
   const loss = fiberLoss(model, opts);
   const norm = Number(normPerKm) > 0 ? Number(normPerKm) : null;
-  if (norm == null) return { ...loss, normDb: null, verdict: "норма не задана" };
+  if (norm == null) return { ...loss, normDb: null, verdict: t("report.verdict.noNorm") };
   if (loss.lengthM == null) {
-    return { ...loss, normDb: null, verdict: "требуется проверка", reason: "не найден конец волокна" };
+    return {
+      ...loss,
+      normDb: null,
+      verdict: t("report.verdict.check"),
+      reason: t("report.reason.noEnd"),
+    };
   }
   const normDb = norm * (loss.lengthM / 1000);
   if (loss.lowerDb == null || loss.upperDb == null) {
     return {
       ...loss,
       normDb,
-      verdict: "требуется проверка",
-      reason: "не удалось рассчитать границы затухания",
+      verdict: t("report.verdict.check"),
+      reason: t("report.reason.noBounds"),
     };
   }
   const fmt = (v) => v.toFixed(2);
@@ -141,24 +148,26 @@ export function fiberVerdict(model, normPerKm, opts = {}) {
     return {
       ...loss,
       normDb,
-      verdict: "не годен",
-      reason: `нижняя граница ${fmt(loss.lowerDb)} дБ выше нормы ${fmt(normDb)} дБ`,
+      verdict: t("report.verdict.fail"),
+      reason: t("report.reason.lowerAbove", { lower: fmt(loss.lowerDb), norm: fmt(normDb) }),
     };
   }
   if (loss.upperDb <= normDb + 1e-6) {
     return {
       ...loss,
       normDb,
-      verdict: "годен",
-      reason: `верхняя граница ${fmt(loss.upperDb)} дБ не выше нормы ${fmt(normDb)} дБ`,
+      verdict: t("report.verdict.pass"),
+      reason: t("report.reason.upperBelow", { upper: fmt(loss.upperDb), norm: fmt(normDb) }),
     };
   }
   return {
     ...loss,
     normDb,
-    verdict: "требуется проверка",
-    reason:
-      `нижняя граница ${fmt(loss.lowerDb)} дБ не выше нормы ${fmt(normDb)} дБ, ` +
-      `верхняя ${fmt(loss.upperDb)} дБ выше; результат зависит от того, включать ли потери конечного события`,
+    verdict: t("report.verdict.check"),
+    reason: t("report.reason.between", {
+      lower: fmt(loss.lowerDb),
+      upper: fmt(loss.upperDb),
+      norm: fmt(normDb),
+    }),
   };
 }

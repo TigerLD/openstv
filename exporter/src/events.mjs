@@ -1,6 +1,7 @@
 // Event table editing for the GUI: keeps event boundaries meaningful and
 // never silently rewrites instrument summary values.
 import { SorError } from "./errors.mjs";
+import { translator } from "./i18n.mjs";
 
 const GEOMETRY_KEYS = ["endOfPreviousRaw", "startOfCurrentRaw", "endOfCurrentRaw", "startOfNextRaw", "peakRaw"];
 
@@ -29,11 +30,11 @@ export function sortAndNumber(events) {
   return events;
 }
 
-function toRawChecked(distanceM, toRaw, rangeRaw) {
+function toRawChecked(distanceM, toRaw, rangeRaw, t) {
   const meters = Number(distanceM);
-  if (!Number.isFinite(meters) || meters < 0) throw new SorError("расстояние должно быть неотрицательным числом");
+  if (!Number.isFinite(meters) || meters < 0) throw new SorError(t("api.event.distance"));
   const raw = toRaw(meters);
-  if (raw > rangeRaw) throw new SorError("расстояние вне диапазона трассы");
+  if (raw > rangeRaw) throw new SorError(t("api.event.range"));
   return raw;
 }
 
@@ -46,8 +47,8 @@ function applyFields(ev, payload, toDb1000) {
   else if (payload.type === "loss") ev.typeRaw = "0FFFFFLS";
 }
 
-export function addEvent(events, payload, { toRaw, rangeRaw, toDb1000 }) {
-  const raw = toRawChecked(payload.distanceM, toRaw, rangeRaw);
+export function addEvent(events, payload, { toRaw, rangeRaw, toDb1000, lang = "ru" }) {
+  const raw = toRawChecked(payload.distanceM, toRaw, rangeRaw, translator(lang));
   const refl = Number(payload.reflectionLossDb) || 0;
   events.push({
     number: events.length + 1,
@@ -66,18 +67,19 @@ export function addEvent(events, payload, { toRaw, rangeRaw, toDb1000 }) {
   return { events, geometryChanged: true };
 }
 
-export function deleteEvent(events, index) {
+export function deleteEvent(events, index, lang = "ru") {
   const next = events.filter((e) => e.number !== Number(index));
-  if (next.length === events.length) throw new SorError(`событие №${index} не найдено`);
+  if (next.length === events.length) throw new SorError(translator(lang)("api.event.notFound", { n: index }));
   return { events: next, geometryChanged: true };
 }
 
-export function updateEvent(events, index, payload, { toRaw, rangeRaw, toDb1000 }) {
+export function updateEvent(events, index, payload, { toRaw, rangeRaw, toDb1000, lang = "ru" }) {
+  const t = translator(lang);
   const ev = events.find((e) => e.number === Number(index));
-  if (!ev) throw new SorError(`событие №${index} не найдено`);
+  if (!ev) throw new SorError(t("api.event.notFound", { n: index }));
   let geometryChanged = false;
   if (payload.distanceM !== undefined) {
-    ev.distanceRaw = toRawChecked(payload.distanceM, toRaw, rangeRaw);
+    ev.distanceRaw = toRawChecked(payload.distanceM, toRaw, rangeRaw, t);
     geometryChanged = true;
   }
   applyFields(ev, payload, toDb1000);

@@ -1,6 +1,8 @@
 // CSV export (semicolon, UTF-8 BOM) for Russian Excel.
 import { writeFileExclusive } from "./paths.mjs";
 import { numberOrDash } from "./format.mjs";
+import { translator } from "./i18n.mjs";
+import { decodeEventType } from "./sor.mjs";
 
 const esc = (v) => {
   const s = v === null || v === undefined ? "" : String(v);
@@ -14,11 +16,14 @@ const escText = (v) => {
   return esc(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
 };
 
-export function eventsCsv(models) {
+export function eventsCsv(models, lang = "ru") {
+  const t = translator(lang);
   const lines = [];
   lines.push([
-    "Файл", "Дата", "Длина волны, нм", "Кабель", "Волокно", "Оператор",
-    "№", "Тип", "Дистанция, км", "Потери, дБ", "Отражение, дБ", "Затухание, дБ/км", "Комментарий",
+    t("report.csv.file"), t("report.csv.date"), t("report.csv.wavelength"), t("report.csv.cable"),
+    t("report.csv.fiber"), t("report.csv.operator"), t("report.csv.number"), t("report.csv.type"),
+    t("report.csv.distanceKm"), t("report.csv.lossDb"), t("report.csv.reflectionDb"),
+    t("report.csv.slope"), t("report.csv.comment"),
   ].map(esc).join(";"));
   for (const m of models) {
     for (const e of m.events) {
@@ -30,7 +35,7 @@ export function eventsCsv(models) {
         escText(m.gen.fiberId),
         escText(m.gen.operator),
         e.number,
-        escText(e.type),
+        escText(decodeEventType(e.typeRaw, lang)),
         (e.distanceM / 1000).toFixed(6),
         numberOrDash(e.spliceLossDb),
         numberOrDash(e.reflectionLossDb),
@@ -42,6 +47,6 @@ export function eventsCsv(models) {
   return lines.join("\r\n");
 }
 
-export function writeEventsCsv(path, models) {
-  return writeFileExclusive(path, "\ufeff" + eventsCsv(models), "utf8");
+export function writeEventsCsv(path, models, lang = "ru") {
+  return writeFileExclusive(path, "\ufeff" + eventsCsv(models, lang), "utf8");
 }
