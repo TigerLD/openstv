@@ -256,8 +256,8 @@ SHA-256 checksums of the 1.5.1 build:
 | File | Size | SHA-256 |
 |---|---|---|
 | `OpenSTV-1.5.1-win64.exe` | 112 435 317 | `0640681F872E3F45A959378E659448806C5C89D2CA6150BEB526AC76F9216017` |
-| `OpenSTV-1.5.1.AppImage` | — | — |
-| `openstv-desktop_1.5.1_amd64.deb` | — | — |
+| `OpenSTV-1.5.1.AppImage` | 101 399 969 | `C4D652A139C8A3FF83E20C562590FF732BFF3358FD408D571007E9165C554717` |
+| `openstv-desktop_1.5.1_amd64.deb` | 101 910 632 | `1272191045F1556A16C04136FB8588DC621DB2C1378676A1AF31A473E17FA5AB` |
 
 ### Desktop app (Electron)
 
