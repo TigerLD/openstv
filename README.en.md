@@ -1,0 +1,500 @@
+# OpenSTV — OTDR trace viewer and processor
+
+[Русский](README.md) | English
+
+Repository: <https://github.com/TigerLD/openstv>
+
+An open-source viewer and batch processor for OTDR traces in the SOR/Bellcore
+format for Windows. It reads the open SOR format, needs no installation and
+works without the internet.
+
+OpenSTV is an independent project. It is not affiliated with SORTraceViewer and
+contains none of its code, assets, texts or icons. The SOR format is implemented
+from the public Telcordia SR-4731 specification and files provided by the user.
+Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## What's new in 1.4.0
+
+- English interface and reports. The "Язык / Language" switch in the settings
+  changes the language of the window, menus, buttons, dialogs, messages, Excel,
+  CSV, FOC protocols and printing. The choice is saved in
+  `%APPDATA%\OpenSTV\run\openstv.lang`.
+- On the first run the language follows the system: Russian Windows gives
+  Russian, anything else gives English. Russian remains the primary language;
+  English is enabled manually or on a non-Russian system.
+- Two project descriptions: `README.md` (Russian) and `README.en.md` (English).
+- The command line and its help remain in Russian.
+
+## What's new in 1.3.6
+
+- The attenuation verdict no longer depends on the `endEventLoss` setting:
+  both the lower bound (without end-event loss) and the upper bound (with it)
+  are computed. If the lower bound is above the norm the result is "fail"; if
+  the upper bound is at or below the norm it is "pass"; if the norm falls
+  between the bounds it is "check required". The protocol prints both bounds
+  and the reason for the verdict.
+- Public SOR v1 samples (pyOTDR, GPL-3.0) are downloaded on CI, so the v1
+  reading tests run on Windows and Linux instead of being skipped.
+- Linux: AppImage and deb builds (`node desktop/build.mjs --linux`), the package
+  includes a `.desktop` entry with `MimeType=application/x-sor` and an icon.
+  File and folder dialogs use the Electron `dialog`, "open folder" uses
+  `xdg-open`, and a private directory is created when `XDG_RUNTIME_DIR` is
+  missing. AppImage needs FUSE 2 (`libfuse2`/`libfuse2t64`); Ubuntu 24.04 may
+  need `--no-sandbox` (see the Linux section).
+- The local API validates paths fail-closed: dangling and cyclic symlinks, as
+  well as a path through a regular file, are not allowed. Reports (Excel, CSV,
+  HTML, SOR) are created exclusively (`wx`) and never overwrite an existing
+  file: on a name clash `_2`, `_3`, … is appended.
+- The value `32767` (`i16` saturation) in event loss and slope is treated as
+  "not set" together with `32700`; an incomplete row in a block is no longer
+  lost silently — it is reported in the parse `warnings`.
+
+## What's new in 1.3.5
+
+- SOR v1 (Bellcore 1.0) reading. pyOTDR samples (GPL-3.0) are not shipped;
+  writing is still v2 only, and files without a block table are rejected.
+- Undefined instrument values no longer look like zeros: `32700` in event loss
+  and slope and an empty zero summary are shown as a dash, and the total is
+  computed from events with a source note.
+- The slope in an event refers to the following section; the section loss
+  calculation in reports has been fixed. Generated traces get a start connector
+  at 0 m.
+- End-event loss is printed on a separate line. Including it in the total is
+  controlled by the `endEventLoss` setting (`include` / `exclude`); without it
+  the verdict is "check required".
+- The distance formula without division by 2 is confirmed indirectly by the
+  instrument field `acquisitionRangeDistance`; final verification is done with
+  a coil of known length.
+- Verification on real anonymized traces: CRC, point count, spacing and events.
+
+## What's new in 1.3.4
+
+- A→B span report: events A and B are set by number, type, distance with a
+  tolerance or a range.
+- Bidirectional mode: the reverse trace is selected automatically by cable,
+  fibre, wavelength and trace length.
+- An "Events" sheet with all events of the selected traces is added to the
+  combined Excel workbook.
+- Files and folders can be dragged into the Electron window (the window was
+  verified by launching it; the drop itself needs a separate manual check).
+- Pulse and averaging can be changed in batch; the name template understands
+  `{EXT}` (`.SOR`).
+- Settings: chart grid and event numbers.
+- The build no longer contains hard-coded absolute paths; `makensis` is looked
+  up through `NSIS`, the cache, `PATH` and the standard folder.
+
+### Fixes after the audit
+
+- Fibre length is taken from the end event rather than the data window length;
+  attenuation is computed with section slopes, and reports show the instrument
+  and calculated values with their source.
+- Simulated traces are marked with a "SIMULATED TRACE" banner; edits are
+  appended to `SupParams.other` while preserving the original text.
+- PowerShell dialogs work asynchronously; typographic quotes are escaped.
+- The allowlist for a drive root has been fixed; the folder input policy is
+  described above.
+- The PNG chart is built from the min/max of each column; the last point and
+  event numbers are not lost.
+- After editing event loss, reports and the table state that the instrument
+  summary has not been recalculated.
+- README no longer contains machine-specific paths, examples are marked as
+  examples.
+- Format hypotheses (distance formula, `N` repeats, DataPts scale, the second
+  range field, Exfo/Viavi/Yokogawa types) are noted in
+  `notes/05-sor-format.md`; a coil check with tolerance has been added.
+
+## Download
+
+Ready-to-use files are in [Releases](https://github.com/TigerLD/openstv/releases/latest):
+
+| File | Purpose |
+|---|---|
+| `OpenSTV-1.4.0-win64.exe` | desktop app with its own Windows window (recommended) |
+| `OpenSTV-1.4.0-browser.exe` | the same interface in a browser tab |
+| `OpenSTV-cli-1.4.0.exe` | command line: inspect / export / csv / transform |
+| `OpenSTV-1.4.0.AppImage` | Linux: the same app without installation (needs FUSE 2) |
+| `openstv-desktop_1.4.0_amd64.deb` | Linux: package for Debian/Ubuntu |
+
+Nothing needs to be installed. On the first run the desktop version unpacks
+into `%LOCALAPPDATA%\OpenSTV\1.4.0`; subsequent launches are instant.
+The files are unsigned, so Windows SmartScreen may show a warning.
+
+## Features
+
+Statuses: **[x]** — verified by a test or by running, **[~]** — implemented
+without an automated test, **[ ]** — not implemented.
+
+- [x] The SOR format is documented — `notes/05-sor-format.md`
+- [x] SR-4731 v2 parser (Bellcore 2.0) and v1 reading (Bellcore 1.0),
+  `SorError`, limits; round-trip and CRC are covered by tests; v1 is verified
+  on public pyOTDR samples (GPL-3.0, local, not shipped; v1 writing is
+  rejected)
+- [x] Batch Excel/CSV export (`exporter/cli.mjs`) — verified by running
+- [x] `node:test` tests: round-trip, CRC, truncated/corrupted files, limits,
+  token and local API allowlist
+- [x] GitHub Actions: tests on Windows and Linux, SEA artifacts and SHA-256
+- [x] Batch SOR transformations: date, fibres, passport, n, name template
+  (`transform`)
+- [x] Standalone `OpenSTV.exe` (Node.js SEA, no external dependencies)
+- [x] GUI: local interface in a browser (`OpenSTV.exe`)
+- [x] `OpenSTV-cli.exe` for the command line
+- [x] Desktop app with its own Windows window (`desktop/dist/OpenSTV.exe`,
+  Electron)
+- [~] Linux: AppImage and deb, `.desktop` entry and `application/x-sor` MIME,
+  Electron dialogs (built on Ubuntu CI; the app has not been run on Linux
+  manually)
+- [~] Trace viewing: chart, A/B cursors, zoom, event table, parameters
+  (interface checked manually; server data covered by tests)
+- [~] Printing a report for one trace or all selected traces, saving to PDF
+- [x] Editing the trace passport and events (add/edit/delete) with CRC
+  recalculation — API tests `tests/api.test.mjs`, `tests/server.test.mjs`
+- [x] Trimming by A/B cursors and noise reduction of a section — API tests
+- [x] A→B span report and FOC-RD-4 / RD-6 / PTE-8 protocols (HTML templates;
+  the attenuation norm is set manually) — API tests
+- [x] New trace generator (virtual OTDR, SOR v2) — `tests/generator.test.mjs`
+- [x] Bidirectional mode: manual selection and automatic reverse-trace
+  matching — API test; visual chart editing — API test
+- [~] Dragging files and folders into the Electron window (`webUtils`): folder
+  expansion and the API are covered by a test, the window itself has not been
+  checked manually; the combined Excel events sheet — test
+- [ ] Automatic event detection on a trace (needs an agreed algorithm and
+  thresholds)
+- [x] English localization of the interface and reports, language switch in
+  the settings — `tests/i18n.test.mjs`
+- [ ] Fluke `.tst` → SOR converter (no sample with OTDR data)
+
+## Tests
+
+```powershell
+npm install --prefix exporter
+npm test
+```
+
+The tests use generated fixtures in `tests/fixtures/*.sor`. Real instrument
+files are not committed. Additional traces can be tested without copying them
+into the repository:
+
+```powershell
+$env:OPENSTV_SAMPLES = "C:\Traces"
+npm test
+```
+
+`tests/samples.test.mjs` parses every file, verifies the CRC, rebuilds it
+without changes (byte for byte) and checks metadata editing; errors are
+collected into a "file / status / error" table instead of being printed
+silently.
+
+Coils of known length are described in `samples/lengths.csv`
+(`file;length_m;tolerance_m`). `tests/lengths.test.mjs` compares the fibre end
+length with the passport; on a mismatch the message names the likely cause
+(the distance formula is still a hypothesis, IOR/group index, passport
+tolerance). The check is skipped when no rows are filled in.
+
+Local API operations are tested through a real HTTP server
+(`tests/api.test.mjs`): measurement parameter editing, noise reduction, visual
+point editing, batch transformations, bidirectional comparison, folder
+expansion on drag, automatic reverse-trace matching, protocols, span report and
+export.
+
+## Goal
+
+A standalone tool for viewing, editing and batch processing OTDR traces: Excel
+reports for one or all traces, batch transformations, protocols and printing.
+The tool is independent and works with the open SOR format.
+
+## OpenSTV.exe
+
+Three executables, all self-contained: nothing needs to be installed on the
+target machine and no internet is required.
+
+| File | Purpose | Size |
+|---|---|---|
+| `desktop/dist/OpenSTV.exe` | desktop app with its own Windows window — **recommended** | ≈107 MB |
+| `exporter/dist/OpenSTV.exe` | the same interface in a browser tab | ≈92 MB |
+| `exporter/dist/OpenSTV-cli.exe` | the same program for the command line and scripts | ≈92 MB |
+
+SHA-256 checksums of the 1.4.0 build:
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `OpenSTV-1.4.0-win64.exe` | 112 445 035 | `F01EC3C1FD184E228C27404D37DB544A92FEA45313999049F470A8DE447B0B36` |
+| `OpenSTV-1.4.0-browser.exe` | 96 921 600 | `2468E499569259F994B645D49DDA2F25A1F94F971F4558DD2E9BC43338CA96E0` |
+| `OpenSTV-cli-1.4.0.exe` | 96 921 600 | `772B39A59A0AE3D5274096F3F20EB72912AA3567395C4E053A390F8FAB41947A` |
+| `OpenSTV-1.4.0.AppImage` | — | — |
+| `openstv-desktop_1.4.0_amd64.deb` | — | — |
+
+### Desktop app (Electron)
+
+```powershell
+& "<repository folder>\desktop\dist\OpenSTV.exe"
+```
+
+A double click opens the program's own window: its own taskbar icon, no address
+bar or tabs, no application menu. Inside is the same local interface
+(`127.0.0.1`, random port) and the same SOR parsing code as in the other
+variants.
+
+The file is a thin NSIS launcher: on the first run it shows progress and unpacks
+the program into `%LOCALAPPDATA%\OpenSTV\<version>` (a few seconds, ~300 MB),
+then launches it. Subsequent runs use the unpacked copy and start immediately.
+To remove it, close the program and delete the `%LOCALAPPDATA%\OpenSTV` folder.
+Nothing is written to the registry, the Start menu or Program Files; no
+administrator rights are needed.
+
+Extras: single-instance lock (a second double click shows the already open
+window), window size fitted to the screen, launch log in
+`%APPDATA%\OpenSTV\run\openstv-desktop.log`.
+
+### Linux (AppImage and deb)
+
+The same window and interface are built on Linux:
+
+```bash
+cd desktop
+npm install
+node build.mjs --linux     # -> dist/OpenSTV-*.AppImage and dist/openstv-desktop_*.deb
+```
+
+AppImage needs no installation: make the file executable
+(`chmod +x OpenSTV-*.AppImage`) and run it. AppImage needs FUSE 2:
+on Ubuntu 22.04 — `sudo apt install libfuse2`, on Ubuntu 24.04 —
+`sudo apt install libfuse2t64`. Without FUSE the AppImage can be extracted:
+`./OpenSTV-*.AppImage --appimage-extract` and then run
+`./squashfs-root/openstv`.
+
+Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, so
+Chromium may fail to start. In that case add `--no-sandbox`:
+
+```bash
+./OpenSTV-*.AppImage --no-sandbox
+```
+
+or allow them system-wide:
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+
+The deb package is installed with `sudo apt install ./openstv-desktop_*.deb`.
+Both variants create a `.desktop` entry with `MimeType=application/x-sor`, so
+`*.sor` files can be opened from the file manager. If the session has no
+`XDG_RUNTIME_DIR` (AppImage in a container, a minimal WM), the app creates a
+private directory in the temporary folder (`/tmp/openstv-runtime-<uid>`) before
+starting Electron.
+
+### Browser shell
+
+`exporter/dist/OpenSTV.exe` is the same interface but opens in a browser tab.
+It is 14 MB lighter and does not require Electron; convenient when the browser
+is already open.
+
+Common interface:
+
+- choosing a trace folder (the "Browse…" button opens a system dialog),
+  recursive traversal;
+- dragging files and folders into the window (in the Electron desktop version;
+  a browser does not expose the file path);
+- an interface in the style of a classic OTDR viewer: menu bar, toolbar, file
+  list on the left, trace and event table in the centre, parameters on the
+  right, status bar with cursors and LSA at the bottom;
+- table: file, date (UTC), λ, cable, fibre, events, length, CRC;
+- choosing a folder (`📁`) or one/several files (`📄`); selected files are
+  read into the table immediately;
+- selecting the required traces with checkboxes;
+- Excel export (summary + sheet per trace + combined "Events" sheet) and CSV;
+- batch editing of passport data with copies written to a separate folder;
+- operation log; exit via "File → Exit";
+- interface settings: file table, LSA, chart proportions, grid and event
+  numbers, language (Russian/English); stored only in the application profile.
+
+Viewing and editing (click a table row):
+
+- trace with automatic scaling, wheel zoom, Shift+wheel panning, double-click
+  reset;
+- A and B cursors are dragged with the mouse and show levels and attenuation
+  between them;
+- event table: a click places the cursor and fills the event form;
+- editing the trace passport (date, cable, fibre, operator, A/B, IOR, comment);
+- adding, editing and deleting events with CRC recalculation;
+- trimming the trace by A/B and noise reduction of the A/B section;
+- bidirectional comparison: the reverse trace is selected manually or matched
+  automatically by cable, fibre, wavelength and trace length;
+- printing/PDF for one trace or all selected traces;
+- the "Open folder" button opens Explorer with the file selected.
+
+Reports and documentation:
+
+- Excel for all traces (summary + sheet per trace with a trace chart);
+- CSV of all events;
+- before Excel/CSV export the program asks where to save the file;
+- ready reports are never overwritten: the file is created exclusively (`wx`),
+  and on a name clash it gets the suffix `_2`, `_3`, …; the same applies to
+  protocols and the span report;
+- A→B span report for GPON: events A and B are set by number or distance
+  (10 m tolerance);
+- FOC-RD-4, FOC-RD-6 and FOC-PTE-8 protocols in HTML: open in
+  Word/LibreOffice, print to PDF, the organisation/object/norm fields are set
+  before creation.
+
+Creating traces:
+
+- the "Create trace" card simulates an SOR v2 trace of a given length with
+  events (distance, loss, reflection, comment), attenuation slope and noise;
+- the result can be opened, trimmed, exported and printed immediately.
+
+The server listens only on `127.0.0.1` on a random port; data never leaves the
+machine. Each instance creates its own token: without the `x-openstv-token`
+header (and with a foreign `Origin`/`Host`) the API responds with `403`.
+
+File access goes through an allowlist. A path is added after it is chosen in a
+dialog or dragged in. A folder can also be entered manually in the scan field:
+this is treated as an explicit user choice, and only that folder is added to
+the allowlist, not the drive or the parent directory. Such input is protected
+by the instance token and the `127.0.0.1` check; there is no separate dialog
+confirmation for it — this is a deliberate decision, not an oversight.
+
+### Command line
+
+```powershell
+$exe = "<repository folder>\exporter\dist\OpenSTV-cli.exe"
+
+& $exe --help
+& $exe version
+
+& $exe inspect "C:\Traces"
+& $exe export --out C:\temp\report.xlsx "C:\Traces"
+& $exe csv    --out C:\temp\events.csv   "C:\Traces"
+
+& $exe transform --out-dir C:\temp\fixed `
+    --date "2025-06-01 09:00" --fiber-start 1 --cable "BN1" `
+    --operator "Ivanov I.I." --comment "recheck" `
+    --name-template "{cable}_{fiber}.sor" "C:\Traces"
+```
+
+`transform` options: `--date`, `--shift-days`, `--fiber-start`, `--fiber-id`,
+`--cable`, `--operator`, `--location-a`, `--location-b`, `--comment`, `--ior`,
+`--pulse`, `--averaging`, `--name-template`, `--dry-run`, `--quiet`.
+The name template supports `{cable}`, `{fiber}`, `{index}`, `{index3}`,
+`{name}`, `{ext}` (`sor`), `{extUpper}` (`SOR`), `{EXT}` (`.SOR`), `{date}`.
+Writing is supported for SOR v2 (Bellcore 2.0) only, the CRC is recalculated
+automatically; a file matching the source path is never overwritten.
+
+If Windows shows SmartScreen for an unsigned exe: "More info" →
+"Run anyway".
+
+## Building the desktop app
+
+```powershell
+cd <repository folder>\desktop
+$env:PATH = "<Node folder>;$env:PATH"
+
+& <Node folder>\npm.cmd install   # electron, electron-builder, esbuild
+& <Node folder>\node.exe .\build.mjs              # bundle app/main.cjs
+& <Node folder>\node.exe .\build.mjs --package    # + dist\OpenSTV.exe
+```
+
+`build.mjs` performs three steps: an esbuild bundle of the main process
+(`external: ["electron"]`), `electron-builder --win dir` into
+`build/out/win-unpacked`, then `makensis` with the `launcher/openstv.nsi`
+script — producing a single `dist/OpenSTV.exe` (~106 MB), which unpacks the app
+into `%LOCALAPPDATA%\OpenSTV\<version>` on the first run. `makensis` is looked
+up in the `NSIS` variable, then in the electron-builder cache, then in `PATH`
+and the standard NSIS folder; Node and repository paths are not hard-coded in
+the build scripts.
+
+On Linux the same command with the `--linux` flag builds AppImage and deb
+(`node build.mjs --linux`), see the "Linux (AppImage and deb)" section.
+
+The icon is `app/icon.ico`, generated by `tools/make-icon.ps1`.
+Details: `notes/07-openstv-desktop.md`.
+
+## Building OpenSTV.exe (SEA)
+
+```powershell
+cd <repository folder>\exporter
+$env:PATH = "<Node folder>;$env:PATH"   # so that npm can find node
+& <Node folder>\npm.cmd install          # exceljs, esbuild, postject
+& <Node folder>\node.exe .\build.mjs     # -> dist\OpenSTV.exe
+```
+
+`build.mjs` performs four steps: an esbuild bundle of `cli.mjs` into CommonJS,
+`node --experimental-sea-config` (blob), a copy of `node.exe`, and blob
+injection through `postject`. Then the PE header is patched: `OpenSTV.exe` gets
+the GUI subsystem (2, no console), `OpenSTV-cli.exe` gets the console subsystem
+(3). The warning `The signature seems corrupted!` is expected — Microsoft's
+signature on the copied `node.exe` is invalid after injection.
+
+## Layout
+
+```
+openstv/
+  README.md        — project description (Russian)
+  README.en.md     — project description (English)
+  notes/           — SOR format, build, protocols, limitations
+  exporter/        — parser, exporter and exe build
+    cli.mjs        — CLI: gui / inspect / export / csv / transform
+    build.mjs      — builds dist/OpenSTV.exe and dist/OpenSTV-cli.exe (SEA)
+    src/core.mjs   — shared logic: scanning, reports, transform
+    src/gui.mjs    — local web interface (HTTP routes)
+    src/page.mjs   — built-in interface page (HTML/CSS/JS)
+    src/i18n.mjs   — ru/en dictionaries and language selection
+    src/blocks.mjs — SOR block table and CRC-16
+    src/text.mjs   — string field encoding (UTF-8 / cp1251)
+    src/events.mjs — event list and geometry editing
+    src/paths.mjs  — path allowlist with symbolic link handling
+    src/instance.mjs — port and token of the running instance
+    src/shell.mjs  — process and dialog launching without a shell
+    src/sor.mjs    — SR-4731 v2 parser (Bellcore 2.0) and v1 reading
+    src/writer.mjs — SOR metadata editing, Map and CRC rebuild
+    src/generator.mjs — new SOR v2 generator (virtual OTDR)
+    src/protocol.mjs — HTML FOC-RD-4 / RD-6 / PTE-8 protocols
+    src/chartpng.mjs — PNG chart for embedding into Excel
+    src/excel.mjs  — xlsx (summary + sheet per trace with a chart)
+    src/csv.mjs    — CSV for Excel (;, UTF-8 BOM)
+  tests/           — automated tests (node --test tests/*.test.mjs)
+    samples.test.mjs — checks real .sor files from fixtures and OPENSTV_SAMPLES
+  desktop/         — desktop app (Electron)
+    src/main.mjs   — window + local server launch
+    build.mjs      — main-process bundle, win-unpacked and dist/OpenSTV.exe
+    launcher/      — NSIS script of the single-file launcher
+    app/           — icon.ico; main.cjs is created during the build
+    tools/         — icon generation, window snapshot for checks
+```
+
+## Development commands
+
+```powershell
+# parser and export without building an exe
+cd exporter
+npm install
+# the paths below are examples; substitute your own trace folder
+node .\cli.mjs inspect ..\traces\sample.sor
+node .\cli.mjs export --out ..\out\report.xlsx ..\traces
+node .\cli.mjs transform --out-dir ..\out\t --fiber-start 1 ..\traces
+
+# standalone exe build (Node.js SEA)
+node .\build.mjs
+
+# desktop app (Electron)
+cd ..\desktop
+npm install
+node .\build.mjs            # bundle app/main.cjs
+node .\build.mjs --package  # + dist\OpenSTV.exe
+```
+
+## Notes
+
+- `notes/05-sor-format.md` — SOR structure from real files, units, CRC.
+- `notes/06-openstv-exe.md` — how the standalone exe (Node.js SEA) and the web shell are built.
+- `notes/07-openstv-desktop.md` — Electron desktop app: architecture and build.
+- `notes/08-feature-gaps.md` — OpenSTV capabilities and what could be added.
+- `notes/09-tst-format.md` — analysis of the Fluke `.tst` format and conclusions from the sample.
+- `notes/10-build-size.md` — comparison of build options by size (Electron, SEA, Tauri, WebView2).
+
+## Contributors
+
+| Contributor | Contribution |
+|---|---|
+| [TigerLD](https://github.com/TigerLD) | project author, task definition, acceptance and maintenance |
+| OpenCode Agent (DeepSeek V4.1 Flash Free) | code, automated tests, builds and documentation under the author's guidance |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
