@@ -42,12 +42,6 @@
         "mimeType": "application/x-sor",
         "description": "OTDR trace (Telcordia SR-4731 SOR)",
         "role": "Editor"
-      },
-      {
-        "ext": "SOR",
-        "mimeType": "application/x-sor",
-        "description": "OTDR trace (Telcordia SR-4731 SOR)",
-        "role": "Editor"
       }
     ],
     "asar": true,

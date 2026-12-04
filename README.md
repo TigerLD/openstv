@@ -25,8 +25,9 @@ OpenSTV — независимый проект. Он не связан с SORTr
   возврата, что у прежнего `OpenSTV-cli.exe`. Отдельный маленький `cli.cjs`
   запускается внутри Electron в режиме Node.js, поэтому окно не открывается.
 - Linux: в deb и AppImage добавлен `/usr/share/mime/packages/openstv.xml`
-  с типом `application/x-sor` и шаблонами `*.sor` и `*.SOR`; ярлык `.desktop`
-  получает `MimeType=application/x-sor;` и `Categories=Utility;Science;`.
+  с типом `application/x-sor` и одним шаблоном `*.sor` (регистр глоб
+  игнорирует); ярлык `.desktop` получает `MimeType=application/x-sor;` и
+  `Categories=Utility;Science;`.
   CI распаковывает оба пакета, проверяет файлы и выполняет
   `update-mime-database` + `xdg-mime query filetype` для `.sor` и `.SOR`.
 - В README больше не обещается открытие `.sor` двойным щелчком, пока эта
@@ -158,8 +159,8 @@ OpenSTV — независимый проект. Он не связан с SORTr
 - [x] Standalone `OpenSTV.exe` (Node.js SEA) и браузерная оболочка — только
   самостоятельная сборка (`exporter/build.mjs`), в релиз не входят
 - [~] Linux: AppImage и deb, ярлык `.desktop`, MIME `application/x-sor`
-  (`*.sor`/`*.SOR`) и проверка через `update-mime-database`/`xdg-mime` в CI;
-  запуск на Linux вручную не проверялся
+  (`*.sor`, регистр не важен) и проверка через `update-mime-database`/`xdg-mime`
+  в CI; запуск на Linux вручную не проверялся
 - [~] Просмотр рефлектограмм: график, курсоры A/B, зум, таблица событий, параметры
   (интерфейс проверен вручную; серверные данные — тестами)
 - [~] Печать отчёта по трассе и по всем выбранным, сохранение в PDF
@@ -288,13 +289,14 @@ Ubuntu 24.04 ограничивает непривилегированные use
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 
 Пакет deb ставится через `sudo apt install ./openstv-desktop_*.deb`. В обоих
-пакетах есть `/usr/share/mime/packages/openstv.xml`: тип
-`application/x-sor`, шаблоны `*.sor` и `*.SOR`. Ярлык `.desktop` содержит
-`MimeType=application/x-sor;` и `Categories=Utility;Science;`. CI распаковывает
-deb и AppImage, проверяет эти файлы и выполняет `update-mime-database` +
-`xdg-mime query filetype`: для `small.sor` и `small.SOR` должен получиться
-`application/x-sor`. Если сессия без `XDG_RUNTIME_DIR` (AppImage в контейнере,
-минимальный WM), приложение само создаёт приватный каталог во временной папке
+пакетах есть `/usr/share/mime/packages/openstv.xml`: один тип
+`application/x-sor` с одним шаблоном `*.sor` (регистр глоб не различает).
+Ярлык `.desktop` содержит ровно одну строку `MimeType=application/x-sor;` и
+`Categories=Utility;Science;`. CI распаковывает deb и AppImage, проверяет эти
+файлы и выполняет `update-mime-database` + `xdg-mime query filetype`: для
+`small.sor` и `small.SOR` должен получиться `application/x-sor`. Если сессия
+без `XDG_RUNTIME_DIR` (AppImage в контейнере, минимальный WM), приложение само
+создаёт приватный каталог во временной папке
 (`/tmp/openstv-runtime-<uid>`) до старта Electron.
 
 ### Браузерная оболочка (самостоятельная сборка)

@@ -16,13 +16,14 @@ test("the desktop package registers SOR for Linux file managers", () => {
   assert.equal(build.linux.executableName, "openstv");
 
   const associations = build.fileAssociations ?? [];
-  for (const ext of ["sor", "SOR"]) {
-    assert.ok(
-      associations.some((item) => item.ext === ext && item.mimeType === "application/x-sor"),
-      `missing application/x-sor association for *.${ext}`
-    );
-  }
-  assert.ok(associations.some((item) => /OTDR trace/.test(item.description ?? "")));
+  assert.equal(associations.length, 1, "expected a single file association");
+  assert.equal(associations[0].ext, "sor");
+  assert.equal(associations[0].mimeType, "application/x-sor");
+  assert.match(associations[0].description ?? "", /OTDR trace/);
+  assert.ok(
+    !associations.some((item) => item.ext === "SOR"),
+    "glob matching is case-insensitive; *.SOR must not be duplicated"
+  );
 });
 
 test("the desktop release ships the command line inside the same executable", () => {

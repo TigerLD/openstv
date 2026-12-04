@@ -202,9 +202,13 @@ node build.mjs --package    # win-unpacked + dist/OpenSTV.exe
 ## Linux (AppImage и deb)
 
 - `desktop/package.json` → `build.linux`: targets `AppImage` и `deb`,
-  `category: Utility`, `icon: app/icon.png` (256×256, получен из
-  `app/icon.ico`), `mimeTypes: ["application/x-sor"]` и
-  `desktop.entry.MimeType = "application/x-sor;"`.
+  `category: Utility;Science;`, `executableName: openstv`,
+  `icon: app/icon.png` (256×256, получен из `app/icon.ico`).
+- Одна запись `fileAssociations` (`ext: "sor"`, `mimeType:
+  "application/x-sor"`): electron-builder сам создаёт из неё
+  `/usr/share/mime/packages/openstv.xml` с одним `<glob pattern="*.sor"/>`
+  и строку `MimeType=application/x-sor;` в `.desktop`. Регистр глоб не
+  различает, поэтому `*.SOR` отдельно не дублируется.
 - `desktopName: "openstv.desktop"` и `linux.syncDesktopName: true` — чтобы
   WM_CLASS окна совпадал с `.desktop` и значок в панели задач был правильным.
 - Сборка: `node desktop/build.mjs --linux` (на Linux; на Windows AppImage

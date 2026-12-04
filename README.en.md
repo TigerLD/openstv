@@ -25,8 +25,9 @@ Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-
   exit code as the former `OpenSTV-cli.exe`. A small `cli.cjs` runs inside
   Electron in Node.js mode, so no window is opened.
 - Linux: deb and AppImage now contain `/usr/share/mime/packages/openstv.xml`
-  with type `application/x-sor` and globs `*.sor` and `*.SOR`; the `.desktop`
-  entry gets `MimeType=application/x-sor;` and `Categories=Utility;Science;`.
+  with type `application/x-sor` and a single `*.sor` glob (glob matching is
+  case-insensitive); the `.desktop` entry gets `MimeType=application/x-sor;`
+  and `Categories=Utility;Science;`.
   CI unpacks both packages, checks the files and runs
   `update-mime-database` + `xdg-mime query filetype` for `.sor` and `.SOR`.
 - README no longer promises double-click opening of `.sor` until that check
@@ -166,8 +167,8 @@ without an automated test, **[ ]** — not implemented.
 - [x] Standalone `OpenSTV.exe` (Node.js SEA) and the browser shell — manual
   build only (`exporter/build.mjs`), not part of the release
 - [~] Linux: AppImage and deb, `.desktop` entry, `application/x-sor` MIME
-  (`*.sor`/`*.SOR`) and `update-mime-database`/`xdg-mime` verification in CI;
-  the app has not been run on Linux manually
+  (`*.sor`, case-insensitive) and `update-mime-database`/`xdg-mime` verification
+  in CI; the app has not been run on Linux manually
 - [~] Trace viewing: chart, A/B cursors, zoom, event table, parameters
   (interface checked manually; server data covered by tests)
 - [~] Printing a report for one trace or all selected traces, saving to PDF
@@ -298,13 +299,15 @@ or allow them system-wide:
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 
 The deb package is installed with `sudo apt install ./openstv-desktop_*.deb`.
-Both packages contain `/usr/share/mime/packages/openstv.xml`: type
-`application/x-sor`, globs `*.sor` and `*.SOR`. The `.desktop` entry contains
-`MimeType=application/x-sor;` and `Categories=Utility;Science;`. CI unpacks the
-deb and the AppImage, checks those files and runs `update-mime-database` +
-`xdg-mime query filetype`: both `small.sor` and `small.SOR` must be detected as
-`application/x-sor`. If the session has no `XDG_RUNTIME_DIR` (AppImage in a
-container, a minimal WM), the app creates a private directory in the temporary
+Both packages contain `/usr/share/mime/packages/openstv.xml`: one type
+`application/x-sor` with a single `*.sor` glob (glob matching is
+case-insensitive). The `.desktop` entry contains exactly one
+`MimeType=application/x-sor;` line and `Categories=Utility;Science;`. CI
+unpacks the deb and the AppImage, checks those files and runs
+`update-mime-database` + `xdg-mime query filetype`: both `small.sor` and
+`small.SOR` must be detected as `application/x-sor`. If the session has no
+`XDG_RUNTIME_DIR` (AppImage in a container, a minimal WM), the app creates a
+private directory in the temporary
 folder (`/tmp/openstv-runtime-<uid>`) before starting Electron.
 
 ### Browser shell (manual build)

@@ -58,28 +58,31 @@ jobs:
           deb=$(realpath "$(ls desktop/dist/*.deb | head -n1)")
           appimage=$(realpath "$(ls desktop/dist/*.AppImage | head -n1)")
           rm -rf /tmp/openstv-deb /tmp/squashfs-root
+          check_package() {
+            local root="$1" desktop_file="$2"
+            local xml="$root/usr/share/mime/packages/openstv.xml"
+            test -f "$xml"
+            test "$(grep -Fc '<mime-type type="application/x-sor">' "$xml")" -eq 1
+            test "$(grep -Fc '<glob pattern="*.sor"/>' "$xml")" -eq 1
+            test "$(grep -Fc '*.SOR' "$xml" || true)" -eq 0
+            test "$(grep -c '^MimeType=' "$desktop_file")" -eq 1
+            test "$(grep -o 'application/x-sor' "$desktop_file" | wc -l)" -eq 1
+            grep -Fqx 'MimeType=application/x-sor;' "$desktop_file"
+            grep -Fqx 'Categories=Utility;Science;' "$desktop_file"
+          }
+
           dpkg-deb -x "$deb" /tmp/openstv-deb
           ls -l /tmp/openstv-deb/usr/share/mime/packages/
           cat /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
-          test -f /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
-          grep -Fq 'application/x-sor' /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
-          grep -Fq '*.sor' /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
-          grep -Fq '*.SOR' /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
           desktop_file=$(ls /tmp/openstv-deb/usr/share/applications/*.desktop | head -n1)
-          grep -Fq 'MimeType=application/x-sor' "$desktop_file"
-          grep -Fq 'Categories=Utility;Science;' "$desktop_file"
+          check_package /tmp/openstv-deb "$desktop_file"
 
           chmod +x "$appimage"
           ( cd /tmp && "$appimage" --appimage-extract >/dev/null )
           ls -l /tmp/squashfs-root/usr/share/mime/packages/
           cat /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
-          test -f /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
-          grep -Fq 'application/x-sor' /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
-          grep -Fq '*.sor' /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
-          grep -Fq '*.SOR' /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
           appimage_desktop=$(ls /tmp/squashfs-root/*.desktop | head -n1)
-          grep -Fq 'MimeType=application/x-sor' "$appimage_desktop"
-          grep -Fq 'Categories=Utility;Science;' "$appimage_desktop"
+          check_package /tmp/squashfs-root "$appimage_desktop"
 
       - name: Verify xdg-mime detects .sor and .SOR
         shell: bash
