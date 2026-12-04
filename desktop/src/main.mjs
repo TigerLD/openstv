@@ -4,12 +4,13 @@
 // in a browser. Here it runs inside an Electron BrowserWindow, so OpenSTV looks
 // and behaves like a normal Windows application: own window, own taskbar icon,
 // no address bar, no tabs.
-import { appendFileSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { app, BrowserWindow, Menu, dialog, screen, shell } from "electron";
 import { startGui } from "../../exporter/src/gui.mjs";
 import { instanceFiles } from "../../exporter/src/instance.mjs";
+import { detectLang, normalizeLang, translator } from "../../exporter/src/i18n.mjs";
 import { navigationDecision, windowOpenDecision } from "./navigation.mjs";
 
 // Electron and Chromium need a private runtime directory on Linux. Minimal
@@ -33,6 +34,19 @@ try {
 } catch {
   // the first log() call will report the failure path
 }
+
+function savedLang() {
+  try {
+    return normalizeLang(readFileSync(join(FILES.dir, "openstv.lang"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// The shell and the local server must agree on the language: the same saved
+// choice, then the operating-system locale on the first run.
+const LANG = savedLang() ?? detectLang();
+const t = translator(LANG);
 
 function log(message) {
   try {
@@ -111,9 +125,9 @@ function electronFilters(filter) {
       .filter(Boolean)
       .map((mask) => (mask === "*.*" || mask === "*" ? "*" : mask.replace(/^\*\./, "")))
       .filter(Boolean);
-    if (extensions.length) out.push({ name: parts[i] || "Файлы", extensions });
+    if (extensions.length) out.push({ name: parts[i] || t("desktop.files"), extensions });
   }
-  return out.length ? out : [{ name: "Все файлы", extensions: ["*"] }];
+  return out.length ? out : [{ name: t("desktop.allFiles"), extensions: ["*"] }];
 }
 
 const dialogParent = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
@@ -158,6 +172,7 @@ async function boot() {
     port: 0,
     openBrowser: false,
     onQuit: () => app.quit(),
+    lang: LANG,
     dialogs: {
       pickFolder: electronPickFolder,
       pickOpenFile: electronPickOpenFile,
@@ -185,7 +200,7 @@ async function boot() {
 function showFatal(message) {
   log(`FATAL ${message}`);
   try {
-    dialog.showErrorBox("OpenSTV", `Не удалось запустить приложение.\n\n${message}`);
+    dialog.showErrorBox("OpenSTV", t("desktop.fatal", { error: message }));
   } catch {
     // dialog is not available before app is ready; nothing else to do
   }
