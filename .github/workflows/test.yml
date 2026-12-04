@@ -86,13 +86,15 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq shared-mime-info xdg-utils
+          sudo apt-get install -y -qq shared-mime-info xdg-utils libfile-mimeinfo-perl
           mkdir -p "$HOME/.local/share/mime/packages"
           cp /tmp/openstv-deb/usr/share/mime/packages/openstv.xml "$HOME/.local/share/mime/packages/"
           update-mime-database "$HOME/.local/share/mime"
           node tests/make-fixtures.mjs
-          test "$(xdg-mime query filetype tests/fixtures/small.sor)" = "application/x-sor"
           cp tests/fixtures/small.sor /tmp/small.SOR
+          echo "sor:  $(xdg-mime query filetype tests/fixtures/small.sor)"
+          echo "SOR:  $(xdg-mime query filetype /tmp/small.SOR)"
+          test "$(xdg-mime query filetype tests/fixtures/small.sor)" = "application/x-sor"
           test "$(xdg-mime query filetype /tmp/small.SOR)" = "application/x-sor"
 
       - name: SHA-256
