@@ -13,6 +13,7 @@ test("the desktop package registers SOR for Linux file managers", () => {
 
   assert.match(build.linux.category, /Utility/);
   assert.match(build.linux.category, /Science/);
+  assert.equal(build.linux.executableName, "openstv");
 
   const associations = build.fileAssociations ?? [];
   for (const ext of ["sor", "SOR"]) {

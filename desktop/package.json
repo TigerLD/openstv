@@ -73,6 +73,7 @@
       "maintainer": "OpenSTV <openstv@users.noreply.github.com>",
       "icon": "app/icon.png",
       "syncDesktopName": true,
+      "executableName": "openstv",
       "desktop": {
         "entry": {
           "Comment": "Просмотр и обработка OTDR-трасс SOR"

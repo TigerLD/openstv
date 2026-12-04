@@ -59,6 +59,8 @@ jobs:
           appimage=$(realpath "$(ls desktop/dist/*.AppImage | head -n1)")
           rm -rf /tmp/openstv-deb /tmp/squashfs-root
           dpkg-deb -x "$deb" /tmp/openstv-deb
+          ls -l /tmp/openstv-deb/usr/share/mime/packages/
+          cat /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
           test -f /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
           grep -Fq 'application/x-sor' /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
           grep -Fq '*.sor' /tmp/openstv-deb/usr/share/mime/packages/openstv.xml
@@ -69,6 +71,8 @@ jobs:
 
           chmod +x "$appimage"
           ( cd /tmp && "$appimage" --appimage-extract >/dev/null )
+          ls -l /tmp/squashfs-root/usr/share/mime/packages/
+          cat /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
           test -f /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
           grep -Fq 'application/x-sor' /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
           grep -Fq '*.sor' /tmp/squashfs-root/usr/share/mime/packages/openstv.xml
