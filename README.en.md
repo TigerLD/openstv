@@ -13,6 +13,16 @@ contains none of its code, assets, texts or icons. The SOR format is implemented
 from the public Telcordia SR-4731 specification and files provided by the user.
 Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## What's new in 1.5.1
+
+- Linux MIME: `/usr/share/mime/packages/openstv.xml` now has a single
+  `application/x-sor` block with a single `*.sor` glob. Glob matching is
+  case-insensitive, so `*.SOR` is no longer duplicated.
+- A single `fileAssociations` entry (`ext: "sor"`); the `.desktop` entry has
+  exactly one `MimeType=application/x-sor;` line. CI checks that the XML has
+  one block and one glob, and that `application/x-sor` appears exactly once in
+  the `.desktop` entry.
+
 ## What's new in 1.5.0
 
 - One main release — `OpenSTV-1.5.0-win64.exe` for Windows (Electron) and
@@ -129,9 +139,9 @@ Ready-to-use files are in [Releases](https://github.com/TigerLD/openstv/releases
 
 | File | Purpose |
 |---|---|
-| `OpenSTV-1.5.0-win64.exe` | desktop app with its own Windows window (the only variant) |
-| `OpenSTV-1.5.0.AppImage` | Linux: the same app without installation (needs FUSE 2) |
-| `openstv-desktop_1.5.0_amd64.deb` | Linux: package for Debian/Ubuntu |
+| `OpenSTV-1.5.1-win64.exe` | desktop app with its own Windows window (the only variant) |
+| `OpenSTV-1.5.1.AppImage` | Linux: the same app without installation (needs FUSE 2) |
+| `openstv-desktop_1.5.1_amd64.deb` | Linux: package for Debian/Ubuntu |
 
 There are no separate `*-browser.exe` or `*-cli.exe` files in the release any
 more. The command line is available in the main file:
@@ -140,7 +150,7 @@ standalone SEA build can be built manually (`exporter/build.mjs`) and are not
 part of the release.
 
 Nothing needs to be installed. On the first run the desktop version unpacks
-into `%LOCALAPPDATA%\OpenSTV\1.5.0`; subsequent launches are instant.
+into `%LOCALAPPDATA%\OpenSTV\1.5.1`; subsequent launches are instant.
 The files are unsigned, so Windows SmartScreen may show a warning.
 
 ## Features
@@ -241,13 +251,13 @@ The same file also works as a command line (`--cli`/`cli`), so a separate
 `OpenSTV-cli.exe` is no longer needed. The standalone SEA browser build remains
 in `exporter/build.mjs` for manual builds and is not part of the release.
 
-SHA-256 checksums of the 1.5.0 build:
+SHA-256 checksums of the 1.5.1 build:
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `OpenSTV-1.5.0-win64.exe` | 112 483 690 | `1D43938BB0201CFD2B851FDD270A5CC455DB0F2A53359E1F1E28BEC1E25E3CBD` |
-| `OpenSTV-1.5.0.AppImage` | 101 399 960 | `CE825F93E65F2726529386339DCB2039DD009E8C8CD49DFAF9EA1D6B1C0C9216` |
-| `openstv-desktop_1.5.0_amd64.deb` | 101 909 832 | `574F0958B1828D35880741476DDF476AE0B672E499424D25A943ABC944203259` |
+| `OpenSTV-1.5.1-win64.exe` | 112 435 317 | `0640681F872E3F45A959378E659448806C5C89D2CA6150BEB526AC76F9216017` |
+| `OpenSTV-1.5.1.AppImage` | — | — |
+| `openstv-desktop_1.5.1_amd64.deb` | — | — |
 
 ### Desktop app (Electron)
 

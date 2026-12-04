@@ -13,6 +13,15 @@ OpenSTV — независимый проект. Он не связан с SORTr
 описанию Telcordia SR-4731 и файлам, предоставленным пользователем.
 Сторонние компоненты и их лицензии: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## Что нового в 1.5.1
+
+- Linux MIME: в `/usr/share/mime/packages/openstv.xml` один блок
+  `application/x-sor` с одним шаблоном `*.sor`. Регистр глоб не различает,
+  поэтому `*.SOR` больше не дублируется.
+- Одна запись `fileAssociations` (`ext: "sor"`); в `.desktop` ровно одна
+  строка `MimeType=application/x-sor;`. CI проверяет, что в XML один блок и
+  один glob, а `application/x-sor` встречается в `.desktop` ровно один раз.
+
 ## Что нового в 1.5.0
 
 - Один основной релиз — `OpenSTV-1.5.0-win64.exe` для Windows (Electron) и
@@ -124,9 +133,9 @@ OpenSTV — независимый проект. Он не связан с SORTr
 
 | Файл | Назначение |
 |---|---|
-| `OpenSTV-1.5.0-win64.exe` | приложение с собственным окном Windows (основной и единственный вариант) |
-| `OpenSTV-1.5.0.AppImage` | Linux: то же приложение без установки (нужен FUSE 2) |
-| `openstv-desktop_1.5.0_amd64.deb` | Linux: пакет для Debian/Ubuntu |
+| `OpenSTV-1.5.1-win64.exe` | приложение с собственным окном Windows (основной и единственный вариант) |
+| `OpenSTV-1.5.1.AppImage` | Linux: то же приложение без установки (нужен FUSE 2) |
+| `openstv-desktop_1.5.1_amd64.deb` | Linux: пакет для Debian/Ubuntu |
 
 Отдельных `*-browser.exe` и `*-cli.exe` в релизе больше нет. Командная строка
 доступна в основном файле: `OpenSTV.exe --cli inspect/export/csv/transform`.
@@ -134,7 +143,7 @@ OpenSTV — независимый проект. Он не связан с SORTr
 (`exporter/build.mjs`), они не входят в релиз.
 
 Ничего устанавливать не нужно. Первый запуск оконной версии распаковывается
-в `%LOCALAPPDATA%\OpenSTV\1.5.0`; повторные запуски мгновенные.
+в `%LOCALAPPDATA%\OpenSTV\1.5.1`; повторные запуски мгновенные.
 Файлы не подписаны, поэтому Windows SmartScreen может показать предупреждение.
 
 ## Возможности
@@ -231,13 +240,13 @@ OTDR-трасс: Excel-отчёты по одной или всем трасса
 `OpenSTV-cli.exe` больше не нужен. Standalone SEA-сборка для браузера остаётся
 в `exporter/build.mjs` для самостоятельной сборки и в релиз не входит.
 
-Контрольные суммы собранной версии 1.5.0 (SHA-256):
+Контрольные суммы собранной версии 1.5.1 (SHA-256):
 
 | Файл | Размер | SHA-256 |
 |---|---|---|
-| `OpenSTV-1.5.0-win64.exe` | 112 483 690 | `1D43938BB0201CFD2B851FDD270A5CC455DB0F2A53359E1F1E28BEC1E25E3CBD` |
-| `OpenSTV-1.5.0.AppImage` | 101 399 960 | `CE825F93E65F2726529386339DCB2039DD009E8C8CD49DFAF9EA1D6B1C0C9216` |
-| `openstv-desktop_1.5.0_amd64.deb` | 101 909 832 | `574F0958B1828D35880741476DDF476AE0B672E499424D25A943ABC944203259` |
+| `OpenSTV-1.5.1-win64.exe` | 112 435 317 | `0640681F872E3F45A959378E659448806C5C89D2CA6150BEB526AC76F9216017` |
+| `OpenSTV-1.5.1.AppImage` | — | — |
+| `openstv-desktop_1.5.1_amd64.deb` | — | — |
 
 ### Оконное приложение (Electron)
 
