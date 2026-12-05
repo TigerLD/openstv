@@ -20,6 +20,8 @@ import {
 } from "./src/core.mjs";
 import { openBrowserUrl, startGui } from "./src/gui.mjs";
 import { instanceFiles } from "./src/instance.mjs";
+import { checksumStatusText } from "./src/format.mjs";
+import { translator } from "./src/i18n.mjs";
 
 const VERSION = "1.5.1";
 
@@ -97,13 +99,14 @@ function parseArgs(argv) {
 }
 
 function printInspect(models) {
+  const t = translator("ru");
   for (const m of models) {
     console.log("=".repeat(72));
     console.log(`${m.file}  (${m.format})`);
     console.log(`  дата: ${m.date.toISOString()}  λ=${m.wavelengthNm} нм  импульс=${m.pulseNs.join("/")} нс`);
     console.log(`  точек: ${m.points}  длина: ${(m.rangeM / 1000).toFixed(3)} км  разрешение: ${m.resolutionM.toFixed(3)} м  n=${m.ior}`);
     console.log(`  кабель: ${m.gen.cableId}  волокно: ${m.gen.fiberId}  оператор: ${m.gen.operator}`);
-    console.log(`  прибор: ${m.sup.otdr}  S/N: ${m.sup.otdrSerial}  ПО: ${m.sup.software}  CRC: ${m.checksumOk ? "OK" : "BAD"}`);
+    console.log(`  прибор: ${m.sup.otdr}  S/N: ${m.sup.otdrSerial}  ПО: ${m.sup.software}  ${checksumStatusText(m.checksumStatus, m.checksumVariant, t)}`);
     for (const e of m.events) {
       console.log(
         `   #${e.number}  ${(e.distanceM / 1000).toFixed(6)} км  потери ${e.spliceLossDb.toFixed(3)} дБ  ` +
@@ -151,6 +154,7 @@ async function cmdTransform(files, flags) {
   });
 
   for (const e of result.errors) console.error(`[skip] ${basename(e.file)}: ${e.error}`);
+  for (const w of result.warnings ?? []) console.error(`[warn] ${basename(w.file)}: ${w.warning}`);
   const verb = dryRun ? "запланировано" : "записано";
   console.log(`${verb}: ${dryRun ? result.planned.length : result.written} из ${files.length} трасс -> ${result.target}`);
   if (result.errors.length) process.exitCode = 1;

@@ -6,7 +6,7 @@
 import { decodeField } from "./text.mjs";
 import { translator } from "./i18n.mjs";
 import { SorError } from "./errors.mjs";
-import { crc16ccitt, readBlockTable } from "./blocks.mjs";
+import { crc16, detectChecksumVariant, readBlockTable, CRC_VARIANTS } from "./blocks.mjs";
 
 export { SorError };
 
@@ -260,11 +260,37 @@ export function parseSor(buffer) {
     if (blocks.Cksum) {
       const crcPos = blocks.Cksum.dataStart;
       if (crcPos + 2 > buf.length || crcPos + 2 > blocks.Cksum.start + blocks.Cksum.size) {
-        checksum = { stored: null, calculated: null, match: null, truncated: true };
+        // A Cksum block cut short is a structural problem, not a vendor CRC.
+        checksum = {
+          stored: null,
+          calculated: null,
+          variants: null,
+          variant: null,
+          match: null,
+          status: "bad",
+          truncated: true,
+        };
       } else {
         const stored = buf.readUInt16LE(crcPos);
-        const calc = crc16ccitt(buf.subarray(0, crcPos));
-        checksum = { stored, calculated: calc, match: stored === calc, truncated: false };
+        const data = buf.subarray(0, crcPos);
+        const variants = {};
+        for (const [variant, init] of Object.entries(CRC_VARIANTS)) {
+          variants[variant] = crc16(data, init);
+        }
+        const variant = detectChecksumVariant(data, stored);
+        checksum = {
+          stored,
+          // `calculated` keeps the historical CCITT-FALSE value; `variants`
+          // holds every known algorithm for diagnostics.
+          calculated: variants["ccitt-false"],
+          variants,
+          variant,
+          match: variant !== null,
+          // "ok" — a known variant matched; "unconfirmed" — the file parsed but
+          // its CRC is vendor-specific. Only a structural problem yields "bad".
+          status: variant !== null ? "ok" : "unconfirmed",
+          truncated: false,
+        };
       }
     }
 
@@ -312,6 +338,8 @@ export function summarize(sor, name = "") {
     instrumentTotalLossDb: instrumentTotal,
     computedTotalLossDb: computedTotal,
     checksum: sor.checksum?.match ?? null,
+    checksumVariant: sor.checksum?.variant ?? null,
+    checksumStatus: sor.checksum?.status ?? null,
     eventList: ev.map((e) => ({
       n: e.number,
       distanceM: Number(e.distanceM.toFixed(2)),

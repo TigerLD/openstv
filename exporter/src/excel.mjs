@@ -5,7 +5,7 @@ import { writeFileExclusive } from "./paths.mjs";
 import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
 import { fiberLoss } from "./fiber.mjs";
 import { noticeText, reportNotices, summaryNotRecalculated } from "./notices.mjs";
-import { DASH } from "./format.mjs";
+import { DASH, checksumStatusText } from "./format.mjs";
 import { translator } from "./i18n.mjs";
 import { decodeEventType } from "./sor.mjs";
 
@@ -247,7 +247,7 @@ export async function buildWorkbook(models, { summary = true, lang = "ru" } = {}
     ws.columns = [
       { width: 34 }, { width: 20 }, { width: 16 }, { width: 14 }, { width: 10 },
       { width: 18 }, { width: 16 }, { width: 12 }, { width: 10 }, { width: 24 }, { width: 16 },
-      { width: 8 }, { width: 42 },
+      { width: 22 }, { width: 42 },
     ];
     for (const m of models) {
       const fl = fiberLoss(m);
@@ -263,7 +263,7 @@ export async function buildWorkbook(models, { summary = true, lang = "ru" } = {}
         m.events.length,
         m.gen.operator,
         m.sup.otdrSerial,
-        m.checksumOk ? "OK" : "—",
+        m.checksumStatus ? checksumStatusText(m.checksumStatus, m.checksumVariant, t) : "—",
         noticeText(m, lang) || "—",
       ]);
       row.eachCell((cell) => (cell.border = BORDER));

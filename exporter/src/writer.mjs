@@ -2,7 +2,7 @@
 // Only v2 files are rewritten; block names and order are preserved.
 import { decodeField, encodeField } from "./text.mjs";
 import { SorError } from "./errors.mjs";
-import { assembleV2, readBlockTable, verifyRebuild } from "./blocks.mjs";
+import { assembleV2, detectChecksumVariant, readBlockTable, verifyRebuild } from "./blocks.mjs";
 
 const MAX_POINTS = 5_000_000;
 
@@ -52,6 +52,31 @@ function cksumIndex(blocks) {
     throw new SorError("блок Cksum должен быть последним");
   }
   return idx.length ? idx[0] : -1;
+}
+
+// The CRC initial value is vendor-specific (CCITT-FALSE 0xFFFF vs XMODEM
+// 0x0000). Keep the variant the source file actually used. If the stored CRC
+// matches no known variant, write CCITT-FALSE and report that it was
+// recalculated, so the caller can warn the user.
+function checksumPlan(buf, table) {
+  const cksum = table.blocks.find((b) => b.name === "Cksum");
+  if (!cksum) return { variant: "ccitt-false", recalculated: false };
+  const pos = cksum.dataStart;
+  if (pos + 2 > buf.length || pos + 2 > cksum.start + cksum.size) {
+    return { variant: "ccitt-false", recalculated: true };
+  }
+  const variant = detectChecksumVariant(buf.subarray(0, pos), buf.readUInt16LE(pos));
+  return variant
+    ? { variant, recalculated: false }
+    : { variant: "ccitt-false", recalculated: true };
+}
+
+// Buffers are extensible: keep the write diagnostics next to the bytes without
+// changing the return type every caller already relies on.
+function withChecksumInfo(result, plan) {
+  Object.defineProperty(result, "checksumVariant", { value: plan.variant, enumerable: false });
+  Object.defineProperty(result, "crcRecalculated", { value: plan.recalculated, enumerable: false });
+  return result;
 }
 
 function patchFxd(data, { timestamp, ior, pulseNs, averagingTimeS }) {
@@ -243,6 +268,7 @@ const BODY_NAME = (buf) => {
  */
 function updateSorUnsafe(buf, edits = {}) {
   const parsed = readBlocks(buf);
+  const crc = checksumPlan(buf, parsed);
   const blocks = parsed.blocks.map((b) => {
     const { name, dataStart } = BODY_NAME(b.body);
     const data = b.body.subarray(dataStart);
@@ -273,9 +299,11 @@ function updateSorUnsafe(buf, edits = {}) {
     }
   }
 
-  const result = assembleV2(parsed.version, blocks);
-  verifyRebuild(buf, result, new Set(["GenParams", "FxdParams", "SupParams", "Cksum"]));
-  return result;
+  const result = assembleV2(parsed.version, blocks, { checksumVariant: crc.variant });
+  verifyRebuild(buf, result, new Set(["GenParams", "FxdParams", "SupParams", "Cksum"]), {
+    checksumVariant: crc.variant,
+  });
+  return withChecksumInfo(result, crc);
 }
 
 export function updateSor(buf, edits = {}) {
@@ -417,6 +445,7 @@ function buildTraceEvents({ events, summary }, format) {
  */
 function rewriteSorUnsafe(buf, patch = {}) {
   const parsed = readBlocks(buf);
+  const crc = checksumPlan(buf, parsed);
   const format = 2;
   const blocks = parsed.blocks.map((b) => {
     const { name, dataStart } = BODY_NAME(b.body);
@@ -483,9 +512,11 @@ function rewriteSorUnsafe(buf, patch = {}) {
     }
   }
 
-  const result = assembleV2(parsed.version, blocks);
-  verifyRebuild(buf, result, new Set(["DataPts", "KeyEvents", "FxdParams", "SupParams", "Cksum"]));
-  return result;
+  const result = assembleV2(parsed.version, blocks, { checksumVariant: crc.variant });
+  verifyRebuild(buf, result, new Set(["DataPts", "KeyEvents", "FxdParams", "SupParams", "Cksum"]), {
+    checksumVariant: crc.variant,
+  });
+  return withChecksumInfo(result, crc);
 }
 
 export function rewriteSor(buf, patch = {}) {

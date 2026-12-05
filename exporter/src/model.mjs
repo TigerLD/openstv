@@ -59,6 +59,8 @@ export function toModel(sor, name = "") {
       computedTotalLossDb: s.computedTotalLossDb,
     },
     checksumOk: sor.checksum?.match ?? null,
+    checksumVariant: sor.checksum?.variant ?? null,
+    checksumStatus: sor.checksum?.status ?? null,
     trace: sor.data ? Array.from(sor.data.points) : [],
   };
   model.fiberLengthM = fiberLengthM(model);

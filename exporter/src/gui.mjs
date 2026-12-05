@@ -228,6 +228,8 @@ function tracePayload(rawFile, lang, t) {
     summaryStale: summaryNotRecalculated(model),
     summaryNotice: t("params.summaryStale"),
     checksumOk: model.checksumOk,
+    checksumStatus: model.checksumStatus,
+    checksumVariant: model.checksumVariant,
   };
   return {
     name: basename(file),
@@ -489,6 +491,7 @@ async function handle(req, res, opts = {}) {
       target: result.target,
       dryRun: !!body.dryRun,
       errors: result.errors,
+      warnings: result.warnings ?? [],
     });
   }
 
@@ -651,7 +654,7 @@ async function handle(req, res, opts = {}) {
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
     }
-    return sendJson(res, 200, { out: target, bytes: out.length });
+    return sendJson(res, 200, { out: target, bytes: out.length, crcRecalculated: out.crcRecalculated === true });
   }
 
   if (req.method === "POST" && url.pathname === "/api/reveal") {
@@ -771,6 +774,7 @@ async function handle(req, res, opts = {}) {
       rangeM: Number(newEndM.toFixed(3)),
       events: kept.length,
       bytes: out.length,
+      crcRecalculated: out.crcRecalculated === true,
     });
   }
 
@@ -849,6 +853,7 @@ async function handle(req, res, opts = {}) {
       toM: Number(bM.toFixed(3)),
       width,
       bytes: out.length,
+      crcRecalculated: out.crcRecalculated === true,
     });
   }
 
@@ -932,6 +937,7 @@ async function handle(req, res, opts = {}) {
       events: events.length,
       totalsPreserved,
       summaryAdjusted: adjusted,
+      crcRecalculated: out.crcRecalculated === true,
     });
   }
 
@@ -1078,21 +1084,28 @@ async function handle(req, res, opts = {}) {
     mkdirSync(resolve(outDir), { recursive: true });
     const written = [];
     const errors = [];
+    let recalculated = 0;
     for (const f of files) {
       try {
         let buf = readFileSync(f);
-        if (ior !== undefined) buf = updateSor(buf, { ior });
+        let crcRecalculated = false;
+        if (ior !== undefined) {
+          buf = updateSor(buf, { ior });
+          crcRecalculated = crcRecalculated || buf.crcRecalculated === true;
+        }
         if (pulseNs !== undefined || averagingTimeS !== undefined) {
           buf = rewriteSor(buf, { pulseNs, averagingTimeS });
+          crcRecalculated = crcRecalculated || buf.crcRecalculated === true;
         }
         const target = join(resolve(outDir), basename(f));
         writeNewFile(target, buf, lang);
         written.push(target);
+        if (crcRecalculated) recalculated++;
       } catch (e) {
         errors.push({ file: f, error: e.message });
       }
     }
-    return sendJson(res, 200, { written: written.length, target: resolve(outDir), errors });
+    return sendJson(res, 200, { written: written.length, target: resolve(outDir), errors, crcRecalculated: recalculated });
   }
 
   if (req.method === "POST" && url.pathname === "/api/setpoint") {
@@ -1152,7 +1165,7 @@ async function handle(req, res, opts = {}) {
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
     }
-    return sendJson(res, 200, { out: target, changed });
+    return sendJson(res, 200, { out: target, changed, crcRecalculated: out.crcRecalculated === true });
   }
 
   if (req.method === "POST" && url.pathname === "/api/browse") {

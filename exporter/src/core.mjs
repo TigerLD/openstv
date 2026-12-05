@@ -76,7 +76,8 @@ export function traceRow(model) {
     events: model.events.length,
     rangeKm: +(model.rangeM / 1000).toFixed(3),
     pulse: model.pulseNs.join("/"),
-    crc: model.checksumOk,
+    crc: model.checksumStatus,
+    crcVariant: model.checksumVariant,
   };
 }
 
@@ -186,6 +187,7 @@ export function transformFiles(files, opts) {
 
   const planned = [];
   const errors = [];
+  const warnings = [];
   const used = new Set();
   let written = 0;
 
@@ -257,7 +259,9 @@ export function transformFiles(files, opts) {
       if (!dryRun) {
         refuseSymlink(outPath);
         try {
-          writeFileSync(outPath, updateSor(buf, edits), { flag: "wx" });
+          const out = updateSor(buf, edits);
+          if (out.crcRecalculated) warnings.push({ file, warning: t("crc.recalculated") });
+          writeFileSync(outPath, out, { flag: "wx" });
         } catch (e) {
           if (e.code === "EEXIST") {
             const err = new Error(t("core.exists", { name: outName }));
@@ -276,5 +280,5 @@ export function transformFiles(files, opts) {
     }
   });
 
-  return { written, planned, errors, target };
+  return { written, planned, errors, warnings, target };
 }

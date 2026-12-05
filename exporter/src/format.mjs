@@ -8,3 +8,19 @@ export const DASH = "—";
 export function numberOrDash(value, digits = 3) {
   return value == null || !Number.isFinite(Number(value)) ? DASH : Number(value).toFixed(digits);
 }
+
+// Human-readable CRC variant name, shared by the CLI, GUI and reports.
+export function checksumVariantLabel(variant) {
+  if (variant === "xmodem") return "XMODEM";
+  if (variant === "ccitt-false") return "CCITT-FALSE";
+  return "";
+}
+
+// "CRC OK (variant)", "CRC not confirmed (possibly vendor-specific)" or
+// "CRC BAD" only for a structural problem. `t` is a translator function.
+export function checksumStatusText(status, variant, t) {
+  if (status === "ok") return t("crc.ok", { variant: checksumVariantLabel(variant) });
+  if (status === "unconfirmed") return t("crc.unconfirmed");
+  if (status === "bad") return t("crc.bad");
+  return DASH;
+}

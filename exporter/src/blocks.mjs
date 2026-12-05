@@ -6,8 +6,18 @@ import { SorError } from "./errors.mjs";
 
 export const MAX_BLOCKS = 1024;
 
-export function crc16ccitt(buf) {
-  let crc = 0xffff;
+// CRC-16/CCITT (poly 0x1021) is written into the Cksum block. Vendors differ
+// in the initial value: CCITT-FALSE starts at 0xFFFF, XMODEM at 0x0000. Both
+// variants are empirical, confirmed on public Noyes and Anritsu files; see
+// notes/05-sor-format.md. A file whose stored CRC matches neither is treated
+// as "not confirmed", not as damaged.
+export const CRC_VARIANTS = Object.freeze({
+  "ccitt-false": 0xffff,
+  xmodem: 0x0000,
+});
+
+export function crc16(buf, init = 0xffff) {
+  let crc = init & 0xffff;
   for (const b of buf) {
     crc ^= b << 8;
     for (let i = 0; i < 8; i++) {
@@ -15,6 +25,19 @@ export function crc16ccitt(buf) {
     }
   }
   return crc;
+}
+
+// Kept for callers and tests that need the classic CCITT-FALSE value.
+export function crc16ccitt(buf) {
+  return crc16(buf, 0xffff);
+}
+
+// Name of the first known variant whose CRC matches `stored`, or null.
+export function detectChecksumVariant(data, stored) {
+  for (const [variant, init] of Object.entries(CRC_VARIANTS)) {
+    if (crc16(data, init) === stored) return variant;
+  }
+  return null;
 }
 
 const u16 = (v) => {
@@ -123,18 +146,19 @@ export function buildMap(version, blocks) {
 
 // Rebuild a v2 file. The Cksum block must be last and its body must contain
 // the block name only; the CRC is appended over every preceding byte.
-export function assembleV2(version, blocks) {
+export function assembleV2(version, blocks, { checksumVariant = "ccitt-false" } = {}) {
   const map = buildMap(version, blocks);
   let file = Buffer.concat([map, ...blocks.map((b) => b.body)]);
   if (blocks.at(-1)?.name === "Cksum") {
-    file = Buffer.concat([file, u16(crc16ccitt(file))]);
+    const init = CRC_VARIANTS[checksumVariant] ?? CRC_VARIANTS["ccitt-false"];
+    file = Buffer.concat([file, u16(crc16(file, init))]);
   }
   return file;
 }
 
 // Post-write self-check: the rebuilt file must parse, keep every unedited block
 // byte-for-byte, and have a valid CRC. Anything else aborts the write.
-export function verifyRebuild(original, out, allowed = new Set()) {
+export function verifyRebuild(original, out, allowed = new Set(), { checksumVariant } = {}) {
   const before = readBlockTable(original);
   const after = readBlockTable(out);
   if (after.format !== before.format) {
@@ -156,8 +180,13 @@ export function verifyRebuild(original, out, allowed = new Set()) {
     const pos = cksum.dataStart;
     if (pos + 2 > out.length) throw new SorError("самопроверка: блок Cksum обрезан");
     const stored = out.readUInt16LE(pos);
-    const calculated = crc16ccitt(out.subarray(0, pos));
-    if (stored !== calculated) {
+    const data = out.subarray(0, pos);
+    const init = checksumVariant === undefined ? undefined : CRC_VARIANTS[checksumVariant];
+    const matched =
+      init !== undefined
+        ? crc16(data, init) === stored
+        : detectChecksumVariant(data, stored) !== null;
+    if (!matched) {
       throw new SorError("самопроверка: CRC не совпадает с содержимым");
     }
   }

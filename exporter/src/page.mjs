@@ -477,6 +477,22 @@ async function api(path, body) {
   return j;
 }
 function p2(n) { return String(n).padStart(2, "0"); }
+function crcVariantName(v) { return v === "xmodem" ? "XMODEM" : "CCITT-FALSE"; }
+function crcText(p) {
+  if (!p || !p.checksumStatus) return "—";
+  if (p.checksumStatus === "ok") return "CRC OK (" + crcVariantName(p.checksumVariant) + ")";
+  if (p.checksumStatus === "unconfirmed") return "CRC не подтверждена (возможно, вендорская)";
+  return "CRC BAD";
+}
+function crcShort(status, variant) {
+  if (status === "ok") return "OK (" + crcVariantName(variant) + ")";
+  return status === "unconfirmed" ? "не подтв." : status === "bad" ? "BAD" : "—";
+}
+function logCrcRecalculated(j) {
+  if (j && j.crcRecalculated) {
+    log("CRC пересчитана: исходная не подтверждена, записан вариант CCITT-FALSE", "warn");
+  }
+}
 function fmtDate(iso) {
   var d = new Date(iso);
   return p2(d.getUTCDate()) + "." + p2(d.getUTCMonth() + 1) + "." + d.getUTCFullYear() + " " + p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes());
@@ -508,8 +524,8 @@ function render() {
       tr.appendChild(c);
     });
     var crc = document.createElement("td");
-    crc.textContent = r.crc ? "OK" : "BAD";
-    if (!r.crc) crc.className = "bad";
+    crc.textContent = crcShort(r.crc, r.crcVariant);
+    if (r.crc === "bad") crc.className = "bad";
     tr.appendChild(crc);
     tr.title = r.file;
     tr.addEventListener("click", function (e) {
@@ -736,7 +752,7 @@ function renderParams(d) {
     ["Серийный номер", p.otdrSerial || "—"],
     ["ПО", p.software || "—"],
     ["Формат", "Bellcore v" + d.format],
-    ["CRC", p.checksumOk === null ? "—" : (p.checksumOk ? "OK" : "BAD")],
+    ["CRC", crcText(p)],
     ["Кабель", p.cable || "—"],
     ["Волокно", p.fiber || "—"],
     ["Оператор", p.operator || "—"],
@@ -816,6 +832,7 @@ async function applyEvent(action) {
         (j.totalsPreserved ? " · сводка прибора не пересчитана" : ""),
       "ok"
     );
+    logCrcRecalculated(j);
     var keep = selEvent;
     await openTrace(j.out);
     selEvent = keep;
@@ -894,7 +911,7 @@ async function openTrace(path) {
     $("#vName").textContent = d.name;
     $("#vMeta").textContent = "v" + d.format + " · " + fmtKm(d.rangeM) + " км · точек " + d.points +
       " · событий " + d.events.length +
-      (d.params.checksumOk === null ? "" : (d.params.checksumOk ? " · CRC OK" : " · CRC BAD"));
+      (d.params.checksumStatus ? " · " + crcText(d.params) : "");
     renderParams(d);
     renderEvents(d);
     fillEdit(d);
@@ -1022,6 +1039,7 @@ $("#vSave").addEventListener("click", async function () {
   try {
     var j = await api("/api/edit", body);
     log("Сохранена копия: " + j.out, "ok");
+    logCrcRecalculated(j);
   } catch (e) {
     log(e.message, "err");
   } finally {
@@ -1039,6 +1057,7 @@ $("#vCrop").addEventListener("click", async function () {
   try {
     var j = await api("/api/crop", { file: view.path, aM: view.A, bM: view.B, outDir: $("#tOutDir").value.trim() });
     log("Обрезано: " + j.out + " · " + fmtKm(j.rangeM) + " км · событий " + j.events, "ok");
+    logCrcRecalculated(j);
     await openTrace(j.out);
   } catch (e) {
     log(e.message, "err");
@@ -1061,6 +1080,7 @@ $("#vSmooth").addEventListener("click", async function () {
       outDir: $("#tOutDir").value.trim()
     });
     log("Шумоподавление: " + j.out + " · окно " + j.width + " точек", "ok");
+    logCrcRecalculated(j);
     await openTrace(j.out);
   } catch (e) {
     log(e.message, "err");
@@ -1153,6 +1173,7 @@ $("#vApplyVisual").addEventListener("click", async function () {
   try {
     var j = await api("/api/setpoint", { file: view.path, points: pendingEdits, outDir: $("#tOutDir").value.trim() });
     log("Правка графика сохранена: " + j.out + " · точек " + j.changed, "ok");
+    logCrcRecalculated(j);
     pendingEdits = [];
     await openTrace(j.out);
   } catch (e) {
@@ -1439,6 +1460,8 @@ async function doTransform() {
   try {
     var j = await api("/api/transform", body);
     log((j.dryRun ? "План" : "Записано") + ": " + j.written + " из " + files.length + " → " + j.target, "ok");
+    (j.warnings || []).slice(0, 20).forEach(function (w) { log(w.warning + ": " + w.file, "warn"); });
+    if ((j.warnings || []).length > 20) log("…ещё " + (j.warnings.length - 20) + " предупреждений", "warn");
     j.errors.slice(0, 20).forEach(function (e) { log("пропуск: " + e.file + " — " + e.error, "warn"); });
     if (j.errors.length > 20) log("…ещё " + (j.errors.length - 20) + " ошибок", "warn");
   } catch (e) {
@@ -1553,6 +1576,7 @@ async function doMeasure() {
       averagingTimeS: $("#mAveraging").value.trim()
     });
     log("Параметры измерения записаны: " + j.written + " из " + files.length + " → " + j.target, "ok");
+    if (j.crcRecalculated) log("CRC пересчитана: исходная не подтверждена, записан вариант CCITT-FALSE", "warn");
     j.errors.slice(0, 20).forEach(function (e) { log("пропуск: " + e.file + " — " + e.error, "warn"); });
   } catch (e) {
     log(e.message, "err");
@@ -2097,6 +2121,10 @@ const PAGE_EN = [
   ["Трасс", "Traces"],
   ["План", "Plan"],
   ["ошибок", "errors"],
+  ["предупреждений", "warnings"],
+  ["CRC не подтверждена (возможно, вендорская)", "CRC not confirmed (possibly vendor-specific)"],
+  ["CRC пересчитана: исходная не подтверждена, записан вариант CCITT-FALSE", "CRC recalculated: the original was not confirmed, CCITT-FALSE written"],
+  ["не подтв.", "not confirmed"],
   ["из", "of"],
   ["просмотр рефлектограммы", "reflectogram view"],
   [">м</text>", ">m</text>"],

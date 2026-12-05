@@ -34,6 +34,22 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/sid5432/pyOTDR/master/data/M200_Sample_005_S13.sor \
             -o tests/fixtures-public/M200_Sample_005_S13.sor
           ls -l tests/fixtures-public
+      # Public SOR v2 traces for the CRC variant checks and factory details.
+      # LGPL-3.0, so they are downloaded on CI instead of being committed.
+      - name: Download public SOR v2 samples (LGPL-3.0, not committed)
+        shell: bash
+        run: |
+          for f in \
+            example1-noyes-ofl280.sor \
+            example2-exfo-maxtester730c.sor \
+            example3-anritsu-accessmastermt9085.sor \
+            example4-exfo-ftb4ftbx730c-mfdgainer-1310nm.sor \
+            example4-exfo-ftb4ftbx730c-mfdgainer-1550nm.sor \
+            example5-exfo-rtu2ftbx735c-sm7r-ea-hrd.sor ; do
+            curl -fsSL "https://raw.githubusercontent.com/JamesHarrison/otdrs/main/data/$f" \
+              -o "tests/fixtures-public/$f"
+          done
+          ls -l tests/fixtures-public
       - run: npm test
 
   build-linux:
