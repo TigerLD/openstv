@@ -443,6 +443,7 @@ const PAGE_RU = `<!doctype html>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setRatio"> пропорции графика 4:1 (иначе 1:1)</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setGrid" checked> сетка графика</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setEventMarks" checked> номера событий на графике</label>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" id="setRecalcCrc"> дописывать CRC приборов, которые её не пишут</label>
       <label class="fl" for="setLang" style="margin-top:10px">Язык / Language</label>
       <select id="setLang"><option value="ru">Русский</option><option value="en">English</option></select>
       <div class="row" style="margin-top:10px"><button id="setReset">Сбросить сохранённые поля</button></div>
@@ -480,6 +481,8 @@ function p2(n) { return String(n).padStart(2, "0"); }
 function crcShort(state) {
   if (state === "ok-ccitt-false") return "OK (стандартная)";
   if (state === "ok-xmodem") return "OK (XMODEM)";
+  if (state === "ok-exfo") return "OK (EXFO)";
+  if (state === "not-written") return "не записана";
   if (state === "unverified") return "не подтв.";
   return "—";
 }
@@ -488,6 +491,8 @@ function crcText(p) {
   var state = p && p.checksumState;
   if (state === "ok-ccitt-false") return "CRC OK (стандартная)";
   if (state === "ok-xmodem") return "CRC OK (XMODEM)";
+  if (state === "ok-exfo") return "CRC OK (EXFO)";
+  if (state === "not-written") return "CRC не записана прибором";
   if (state === "unverified") return "CRC не подтверждена (вендорская)";
   if (state === "missing") return "CRC отсутствует";
   return "—";
@@ -1456,7 +1461,8 @@ async function doTransform() {
     date: v("date"), shiftDays: v("shiftDays"), fiberStart: v("fiberStart"),
     cable: v("cable"), operator: v("operator"), locationA: v("locationA"),
     locationB: v("locationB"), comment: v("comment"), ior: v("ior"), template: v("template"),
-    pulseNs: v("mPulse"), averagingTimeS: v("mAveraging")
+    pulseNs: v("mPulse"), averagingTimeS: v("mAveraging"),
+    recalcCrc: $("#setRecalcCrc").checked
   };
   busy(true);
   log((body.dryRun ? "Планирую" : "Обрабатываю") + ": " + files.length + " трасс …");
@@ -1814,7 +1820,7 @@ function saveSettings() {
       var el = $("#" + id);
       if (el) s[id] = el.value;
     });
-    ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "lsa"].forEach(function (id) {
+    ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setRecalcCrc", "lsa"].forEach(function (id) {
       var el = $("#" + id);
       if (el) s[id] = !!el.checked;
     });
@@ -1991,6 +1997,7 @@ const PAGE_EN = [
   ["пропорции графика 4:1 (иначе 1:1)", "chart aspect 4:1 (otherwise 1:1)"],
   ["сетка графика", "chart grid"],
   ["номера событий на графике", "event numbers on the chart"],
+  ["дописывать CRC приборов, которые её не пишут", "fill in a CRC for instruments that never write one"],
   ["0; 0.3; -50; разъём&#10;1.5; 0.25; -60; муфта", "0; 0.3; -50; connector&#10;1.5; 0.25; -60; splice"],
   ["Отпустите файлы или папку с трассами", "Drop files or a folder with traces"],
   ["выбрано событие №", "event No. "],
@@ -2128,9 +2135,13 @@ const PAGE_EN = [
   ["CRC OK (стандартная)", "CRC OK (standard)"],
   ["OK (стандартная)", "OK (standard)"],
   ["CRC не подтверждена (вендорская)", "CRC not confirmed (vendor-specific)"],
+  ["CRC не записана прибором", "CRC not written by the instrument"],
+  ["не записана", "not written"],
   ["CRC отсутствует", "CRC missing"],
   ["CRC пересчитана, исходная была стандартная", "CRC recalculated, the source was standard"],
+  ["CRC пересчитана, исходная была EXFO", "CRC recalculated, the source was EXFO"],
   ["CRC пересчитана, исходная была вендорская", "CRC recalculated, the source was vendor-specific"],
+  ["CRC пересчитана, прибор её не записывал", "CRC recalculated, the instrument never wrote one"],
   ["CRC пересчитана, исходная отсутствовала", "CRC recalculated, the source had none"],
   ["Целостность", "Integrity"],
   ["структура в порядке", "structure OK"],

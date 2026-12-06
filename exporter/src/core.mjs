@@ -171,6 +171,7 @@ export function transformFiles(files, opts) {
     pulseNs,
     averagingTimeS,
     template,
+    recalcCrc = false,
     dryRun = false,
     onProgress,
     lang = "ru",
@@ -205,6 +206,7 @@ export function transformFiles(files, opts) {
       if (!meta) throw new Error(t("core.noGen"));
 
       const edits = { ...fields };
+      if (recalcCrc) edits.recalcCrc = true;
       if (ior !== undefined && ior !== "") {
         const n = Number(ior);
         if (!(n > 1 && n < 2)) throw new Error(t("core.ior"));

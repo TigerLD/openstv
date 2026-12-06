@@ -64,6 +64,7 @@ const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обра
                          {name} {ext} {extUpper} {EXT} {date}.
                          {ext} — «sor», {extUpper} — «SOR», {EXT} — «.SOR».
                          Пример: "{cable}_{fiber}.sor"
+  --recalc-crc           дописать CRC приборам, которые её не пишут (0x0000)
   --dry-run              только показать, что будет сделано
   --quiet                не печатать список файлов
 
@@ -147,6 +148,7 @@ async function cmdTransform(files, flags) {
     pulseNs: flags.pulse,
     averagingTimeS: flags.averaging,
     template: flags["name-template"],
+    recalcCrc: !!flags["recalc-crc"],
     dryRun,
     onProgress: (_i, _total, item) => {
       if (quiet) return;

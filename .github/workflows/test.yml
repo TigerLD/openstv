@@ -51,6 +51,20 @@ jobs:
               -o "tests/fixtures-public/$f"
           done
           ls -l tests/fixtures-public
+      # Public SOR v2 traces from otdrparser (BSD-2-Clause). They add two more
+      # CRC behaviours: FC3200 writes 0x0000, Optix writes an unknown value.
+      - name: Download public SOR v2 samples from otdrparser (BSD-2-Clause, not committed)
+        shell: bash
+        run: |
+          for f in \
+            1310_0001.sor 1310_0002.sor 1310_0045.sor 1310_0046.sor \
+            issue14.sor issue15a.sor issue15b.sor \
+            example.sor otdr1.sor otdr2.sor otdr3.sor otdr4.sor otdr5.sor otdr6.sor otdr7.sor \
+            sample1310_lowDR.sor ; do
+            curl -fsSL "https://raw.githubusercontent.com/mjuenema/otdrparser/master/tests/$f" \
+              -o "tests/fixtures-public/$f"
+          done
+          ls -l tests/fixtures-public
       - run: npm test
 
   build-linux:

@@ -2,7 +2,7 @@
 // Only v2 files are rewritten; block names and order are preserved.
 import { decodeField, encodeField } from "./text.mjs";
 import { SorError } from "./errors.mjs";
-import { assembleV2, detectChecksumVariant, readBlockTable, verifyRebuild } from "./blocks.mjs";
+import { assembleV2, CHECKSUM_NOT_WRITTEN, detectChecksumVariant, readBlockTable, verifyRebuild } from "./blocks.mjs";
 
 const MAX_POINTS = 5_000_000;
 
@@ -54,11 +54,11 @@ function cksumIndex(blocks) {
   return idx.length ? idx[0] : -1;
 }
 
-// The CRC initial value is vendor-specific (CCITT-FALSE 0xFFFF vs XMODEM
-// 0x0000). Keep the variant the source file actually used. If the stored CRC
-// matches no known variant, write CCITT-FALSE and record that the source was
-// vendor-specific, so the caller can warn the user.
-function checksumPlan(buf, table) {
+// The CRC variant is vendor-specific. Keep the one the source file actually
+// used, including EXFO (different range) and FC3200 (no CRC at all). If the
+// stored value matches nothing, write CCITT-FALSE and record that the source
+// was vendor-specific, so the caller can warn the user.
+function checksumPlan(buf, table, { recalcCrc = false } = {}) {
   const cksum = table.blocks.find((b) => b.name === "Cksum");
   if (!cksum) {
     return { variant: "ccitt-false", source: "missing", stored: null, pos: null };
@@ -68,13 +68,32 @@ function checksumPlan(buf, table) {
     return { variant: "ccitt-false", source: "vendor", stored: null, pos };
   }
   const stored = buf.readUInt16LE(pos);
-  const variant = detectChecksumVariant(buf.subarray(0, pos), stored);
+  const detected = detectChecksumVariant(buf, cksum, stored);
+  if (detected === CHECKSUM_NOT_WRITTEN) {
+    if (!recalcCrc) {
+      return { variant: CHECKSUM_NOT_WRITTEN, source: "not-written", stored, pos };
+    }
+    // The user asked to fill in a CRC that the instrument never wrote.
+    return { variant: "ccitt-false", source: "not-written", stored, pos };
+  }
   return {
-    variant: variant ?? "ccitt-false",
-    source: variant ? "standard" : "vendor",
+    variant: detected ?? "ccitt-false",
+    source: detected === "exfo" ? "exfo" : detected ? "standard" : "vendor",
     stored,
     pos,
   };
+}
+
+// Bytes outside the Map (some instruments append a partial Cksum header or
+// other data after the last block). They are kept verbatim when rebuilding:
+// an edit must not silently drop source bytes.
+function trailingBytes(buf, table) {
+  let total = table.mapSize;
+  for (const b of table.blocks) total += b.size;
+  return total < buf.length ? buf.subarray(total) : null;
+}
+function withTrailing(file, tail) {
+  return tail ? Buffer.concat([file, tail]) : file;
 }
 
 // Buffers are extensible: keep the write diagnostics next to the bytes without
@@ -279,7 +298,7 @@ const BODY_NAME = (buf) => {
  */
 function updateSorUnsafe(buf, edits = {}) {
   const parsed = readBlocks(buf);
-  const crc = checksumPlan(buf, parsed);
+  const crc = checksumPlan(buf, parsed, { recalcCrc: edits.recalcCrc === true });
   const blocks = parsed.blocks.map((b) => {
     const { name, dataStart } = BODY_NAME(b.body);
     const data = b.body.subarray(dataStart);
@@ -310,7 +329,10 @@ function updateSorUnsafe(buf, edits = {}) {
     }
   }
 
-  const result = assembleV2(parsed.version, blocks, { checksumVariant: crc.variant });
+  const result = withTrailing(
+    assembleV2(parsed.version, blocks, { checksumVariant: crc.variant }),
+    trailingBytes(buf, parsed)
+  );
   verifyRebuild(buf, result, new Set(["GenParams", "FxdParams", "SupParams", "Cksum"]), {
     checksumVariant: crc.variant,
   });
@@ -456,7 +478,7 @@ function buildTraceEvents({ events, summary }, format) {
  */
 function rewriteSorUnsafe(buf, patch = {}) {
   const parsed = readBlocks(buf);
-  const crc = checksumPlan(buf, parsed);
+  const crc = checksumPlan(buf, parsed, { recalcCrc: patch.recalcCrc === true });
   const format = 2;
   const blocks = parsed.blocks.map((b) => {
     const { name, dataStart } = BODY_NAME(b.body);
@@ -523,7 +545,10 @@ function rewriteSorUnsafe(buf, patch = {}) {
     }
   }
 
-  const result = assembleV2(parsed.version, blocks, { checksumVariant: crc.variant });
+  const result = withTrailing(
+    assembleV2(parsed.version, blocks, { checksumVariant: crc.variant }),
+    trailingBytes(buf, parsed)
+  );
   verifyRebuild(buf, result, new Set(["DataPts", "KeyEvents", "FxdParams", "SupParams", "Cksum"]), {
     checksumVariant: crc.variant,
   });

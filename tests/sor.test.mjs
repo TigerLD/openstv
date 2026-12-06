@@ -95,19 +95,20 @@ test("an unterminated string at the block edge is reported in warnings", () => {
   assert.match(broken.warnings[0], /не завершена/);
 });
 
-test("trailing bytes break the layout even when the CRC is valid", () => {
+test("trailing bytes after the last block are a structural warning", () => {
   const buf = readFileSync(fixtures[0].path);
   const padded = Buffer.concat([buf, Buffer.from([0])]);
   const sor = parseSor(padded);
 
-  // The stored CRC still covers the original bytes, so this is not a CRC
-  // problem: only the structural check may flag the file.
+  // The Map still describes the whole trace and the stored CRC covers only
+  // the declared bytes, so the trace is usable: report the tail, do not mark
+  // the file as damaged.
   assert.equal(sor.checksumState, "ok-ccitt-false");
-  assert.equal(sor.integrity, "broken");
-  assert.ok(sor.integrityIssues.some((i) => i.code === "layout"));
+  assert.equal(sor.integrity, "warnings");
+  assert.ok(sor.integrityIssues.some((i) => i.code === "trailing"));
 });
 
-test("DataPts and FxdParams point counts must agree", () => {
+test("DataPts and FxdParams point counts are compared", () => {
   const buf = Buffer.from(readFileSync(fixtures[0].path));
   const clean = parseSor(buf);
   const block = clean.blocks.FxdParams;
@@ -121,9 +122,11 @@ test("DataPts and FxdParams point counts must agree", () => {
   assert.ok(at > 0, "numDataPoints field must be found in FxdParams");
   buf.writeUInt32LE(clean.fxd.numDataPoints + 1, at);
 
+  // Real Anritsu traces (issue14/15) have exactly this mismatch and stay
+  // readable, so it is a warning rather than damage.
   const sor = parseSor(reseal(buf));
   assert.equal(sor.checksumState, "ok-ccitt-false");
-  assert.equal(sor.integrity, "broken");
+  assert.equal(sor.integrity, "warnings");
   assert.ok(sor.integrityIssues.some((i) => i.code === "points"));
 });
 

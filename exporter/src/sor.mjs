@@ -6,7 +6,7 @@
 import { decodeField } from "./text.mjs";
 import { translator } from "./i18n.mjs";
 import { SorError } from "./errors.mjs";
-import { crc16, detectChecksumVariant, readBlockTable, CRC_VARIANTS } from "./blocks.mjs";
+import { crcVariantValue, detectChecksumVariant, readBlockTable, CRC_VARIANTS } from "./blocks.mjs";
 
 export { SorError };
 
@@ -240,11 +240,14 @@ function parseDataPts(r, block, fxd) {
   return { n, numTraces, n2, n2Mismatch: n2 !== n, scale, countsPerDb, ref, raw, points };
 }
 
-// CRC states used by the whole app. "unverified" means the stored value does
-// not match either known variant; it is a vendor CRC, not evidence of damage.
+// CRC states used by the whole app. Every variant is empirical: a stored value
+// that matches none is a vendor CRC ("unverified"), not evidence of damage.
+// "not-written" means the field is 0x0000 (FiberCloud FC3200).
 const CHECKSUM_STATE_BY_VARIANT = {
   "ccitt-false": "ok-ccitt-false",
   xmodem: "ok-xmodem",
+  exfo: "ok-exfo",
+  "not-written": "not-written",
 };
 
 // Structural integrity, independent of the CRC. A vendor CRC says nothing
@@ -263,11 +266,19 @@ function checkIntegrity({ buf, map, fxd, events, data, checksum }) {
     }
     total += b.size;
   }
-  if (total !== buf.length) {
+  if (total > buf.length) {
     add(
       "broken",
       "layout",
-      `сумма размеров блоков (${total}) не равна длине файла (${buf.length})`
+      `сумма размеров блоков (${total}) больше длины файла (${buf.length})`
+    );
+  } else if (total < buf.length) {
+    // Some instruments append bytes outside the Map (a partially written Cksum
+    // header, for example). The trace itself is intact, so this is a warning.
+    add(
+      "warning",
+      "trailing",
+      `после последнего блока ${buf.length - total} байт вне таблицы блоков`
     );
   }
 
@@ -288,8 +299,10 @@ function checkIntegrity({ buf, map, fxd, events, data, checksum }) {
   }
 
   if (data && fxd && data.n !== fxd.numDataPoints) {
+    // Real Anritsu files (issue14/15) carry more samples than FxdParams
+    // declares; the trace still parses, so this is a warning, not damage.
     add(
-      "broken",
+      "warning",
       "points",
       `DataPts: ${data.n} точек, FxdParams: ${fxd.numDataPoints}`
     );
@@ -356,14 +369,15 @@ export function parseSor(buffer) {
         checksumState = "unverified";
       } else {
         const stored = buf.readUInt16LE(crcPos);
-        // The stored CRC covers every byte before the Cksum field. For a valid
-        // file Cksum is last, so this is [0 .. length - 2).
-        const data = buf.subarray(0, crcPos);
+        // Every known variant is tried on its own byte range: the two classic
+        // ones cover the file up to the CRC field, EXFO stops at the Cksum
+        // block start (see blocks.mjs).
         const variants = {};
-        for (const [variant, init] of Object.entries(CRC_VARIANTS)) {
-          variants[variant] = crc16(data, init);
+        for (const variant of Object.keys(CRC_VARIANTS)) {
+          variants[variant] = crcVariantValue(buf, blocks.Cksum, variant);
         }
-        const variant = detectChecksumVariant(data, stored);
+        // A zero field means the instrument never wrote a CRC (FC3200).
+        const variant = detectChecksumVariant(buf, blocks.Cksum, stored);
         checksumState = variant ? CHECKSUM_STATE_BY_VARIANT[variant] : "unverified";
         checksum = {
           stored,
@@ -372,9 +386,9 @@ export function parseSor(buffer) {
           calculated: variants["ccitt-false"],
           variants,
           variant,
-          match: variant !== null,
+          match: variant !== null && variant !== "not-written",
           // Legacy aliases; new code should use `state`.
-          status: variant !== null ? "ok" : "unverified",
+          status: variant ? "ok" : "unverified",
           state: checksumState,
           truncated: false,
         };

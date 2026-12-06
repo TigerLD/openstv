@@ -494,6 +494,7 @@ async function handle(req, res, opts = {}) {
       pulseNs: body.pulseNs,
       averagingTimeS: body.averagingTimeS,
       template: body.template,
+      recalcCrc: !!body.recalcCrc,
       dryRun: !!body.dryRun,
       lang,
     });

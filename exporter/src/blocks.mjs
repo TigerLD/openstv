@@ -6,15 +6,24 @@ import { SorError } from "./errors.mjs";
 
 export const MAX_BLOCKS = 1024;
 
-// CRC-16/CCITT (poly 0x1021) is written into the Cksum block. Vendors differ
-// in the initial value: CCITT-FALSE starts at 0xFFFF, XMODEM at 0x0000. Both
-// variants are empirical, confirmed on public Noyes and Anritsu files; see
-// notes/05-sor-format.md. A file whose stored CRC matches neither is treated
-// as "not confirmed", not as damaged.
+// CRC-16 (poly 0x1021, MSB-first, xorout 0x0000) is written into the Cksum
+// block. Vendors differ in the initial value and in the bytes covered:
+//   ccitt-false - init 0xFFFF over the whole file up to the CRC field;
+//   xmodem      - init 0x0000 over the same range;
+//   exfo        - init 0x2226 over the file up to the Cksum block start, i.e.
+//                 without the "Cksum\0" header.
+// All three are empirical, confirmed on public files only (see
+// notes/05-sor-format.md). A stored value that matches none is reported as
+// "not confirmed", never as damage.
 export const CRC_VARIANTS = Object.freeze({
-  "ccitt-false": 0xffff,
-  xmodem: 0x0000,
+  "ccitt-false": Object.freeze({ init: 0xffff, range: "file" }),
+  xmodem: Object.freeze({ init: 0x0000, range: "file" }),
+  exfo: Object.freeze({ init: 0x2226, range: "cksum" }),
 });
+
+// 0x0000 in the CRC field means the instrument does not compute a CRC
+// (FiberCloud FC3200). It is checked before the variants and is not a mismatch.
+export const CHECKSUM_NOT_WRITTEN = "not-written";
 
 export function crc16(buf, init = 0xffff) {
   let crc = init & 0xffff;
@@ -32,12 +41,29 @@ export function crc16ccitt(buf) {
   return crc16(buf, 0xffff);
 }
 
-// Name of the first known variant whose CRC matches `stored`, or null.
-export function detectChecksumVariant(data, stored) {
-  for (const [variant, init] of Object.entries(CRC_VARIANTS)) {
-    if (crc16(data, init) === stored) return variant;
+// Name of the variant whose CRC matches `stored`, CHECKSUM_NOT_WRITTEN for a
+// zero field, or null when no known variant reproduces the value.
+export function detectChecksumVariant(buf, cksum, stored) {
+  if (stored === 0) return CHECKSUM_NOT_WRITTEN;
+  for (const variant of Object.keys(CRC_VARIANTS)) {
+    if (crcVariantValue(buf, cksum, variant) === stored) return variant;
   }
   return null;
+}
+
+// Last byte covered by a variant: the CRC field itself (including the block
+// header) or, for EXFO, the start of the Cksum block.
+export function checksumRangeEnd(cksum, variant) {
+  const spec = CRC_VARIANTS[variant];
+  if (!spec) return null;
+  return spec.range === "cksum" ? cksum.start : cksum.dataStart;
+}
+
+// CRC value a variant produces for a parsed file, or null for an unknown name.
+export function crcVariantValue(buf, cksum, variant) {
+  const spec = CRC_VARIANTS[variant];
+  if (!spec) return null;
+  return crc16(buf.subarray(0, checksumRangeEnd(cksum, variant)), spec.init);
 }
 
 const u16 = (v) => {
@@ -145,13 +171,21 @@ export function buildMap(version, blocks) {
 }
 
 // Rebuild a v2 file. The Cksum block must be last and its body must contain
-// the block name only; the CRC is appended over every preceding byte.
+// the block name only. The CRC is appended after it; the covered range and the
+// initial value come from the variant, and "not-written" keeps the field zero.
 export function assembleV2(version, blocks, { checksumVariant = "ccitt-false" } = {}) {
   const map = buildMap(version, blocks);
   let file = Buffer.concat([map, ...blocks.map((b) => b.body)]);
-  if (blocks.at(-1)?.name === "Cksum") {
-    const init = CRC_VARIANTS[checksumVariant] ?? CRC_VARIANTS["ccitt-false"];
-    file = Buffer.concat([file, u16(crc16(file, init))]);
+  const last = blocks.at(-1);
+  if (last?.name === "Cksum") {
+    let crc = 0;
+    if (checksumVariant !== CHECKSUM_NOT_WRITTEN) {
+      const spec = CRC_VARIANTS[checksumVariant] ?? CRC_VARIANTS["ccitt-false"];
+      const cksumStart = file.length - last.body.length;
+      const end = spec.range === "cksum" ? cksumStart : file.length;
+      crc = crc16(file.subarray(0, end), spec.init);
+    }
+    file = Buffer.concat([file, u16(crc)]);
   }
   return file;
 }
@@ -180,14 +214,18 @@ export function verifyRebuild(original, out, allowed = new Set(), { checksumVari
     const pos = cksum.dataStart;
     if (pos + 2 > out.length) throw new SorError("самопроверка: блок Cksum обрезан");
     const stored = out.readUInt16LE(pos);
-    const data = out.subarray(0, pos);
-    const init = checksumVariant === undefined ? undefined : CRC_VARIANTS[checksumVariant];
-    const matched =
-      init !== undefined
-        ? crc16(data, init) === stored
-        : detectChecksumVariant(data, stored) !== null;
-    if (!matched) {
-      throw new SorError("самопроверка: CRC не совпадает с содержимым");
+    if (checksumVariant === CHECKSUM_NOT_WRITTEN) {
+      if (stored !== 0) throw new SorError("самопроверка: поле CRC должно остаться нулевым");
+    } else if (checksumVariant !== undefined) {
+      const expected = crcVariantValue(out, cksum, checksumVariant);
+      if (expected === null || expected !== stored) {
+        throw new SorError("самопроверка: CRC не совпадает с содержимым");
+      }
+    } else {
+      const variant = detectChecksumVariant(out, cksum, stored);
+      if (variant === null || variant === CHECKSUM_NOT_WRITTEN) {
+        throw new SorError("самопроверка: CRC не совпадает с содержимым");
+      }
     }
   }
   return true;
