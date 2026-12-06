@@ -1,8 +1,10 @@
 // Public SOR v2 samples from JamesHarrison/otdrs (LGPL-3.0). They are not
 // committed: download them into fixtures-public/ as described in its README.
-// The files show two empirical CRC-16 variants: Noyes writes CCITT-FALSE
-// (init 0xFFFF), Anritsu writes XMODEM (init 0x0000). EXFO files match neither
-// and must be reported as "not confirmed", not as damaged.
+// The files show two reproducible CRC-16 variants: Noyes writes CCITT-FALSE
+// (init 0xFFFF), Anritsu writes XMODEM (init 0x0000). EXFO files and a
+// FileReporter resave match neither: their CRC is vendor-specific and must be
+// reported as "unverified", never as damage. Structural integrity is checked
+// separately and is OK for every sample.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -17,12 +19,55 @@ const dir = join(here, "fixtures-public");
 const load = (name) => readFileSync(join(dir, name));
 
 const cases = [
-  { file: "example1-noyes-ofl280.sor", vendor: "Noyes", variant: "ccitt-false" },
-  { file: "example3-anritsu-accessmastermt9085.sor", vendor: "Anritsu", variant: "xmodem" },
-  { file: "example2-exfo-maxtester730c.sor", vendor: "EXFO", variant: null },
-  { file: "example4-exfo-ftb4ftbx730c-mfdgainer-1310nm.sor", vendor: "EXFO", variant: null },
-  { file: "example4-exfo-ftb4ftbx730c-mfdgainer-1550nm.sor", vendor: "EXFO", variant: null },
-  { file: "example5-exfo-rtu2ftbx735c-sm7r-ea-hrd.sor", vendor: "EXFO", variant: null },
+  {
+    file: "example1-noyes-ofl280.sor",
+    vendor: "Noyes",
+    state: "ok-ccitt-false",
+    variant: "ccitt-false",
+    source: "standard",
+  },
+  {
+    file: "example3-anritsu-accessmastermt9085.sor",
+    vendor: "Anritsu",
+    state: "ok-xmodem",
+    variant: "xmodem",
+    source: "standard",
+  },
+  {
+    file: "example1-noyes-ofl280-fastreporter-save.sor",
+    vendor: "Noyes (FileReporter resave)",
+    state: "unverified",
+    variant: null,
+    source: "vendor",
+  },
+  {
+    file: "example2-exfo-maxtester730c.sor",
+    vendor: "EXFO",
+    state: "unverified",
+    variant: null,
+    source: "vendor",
+  },
+  {
+    file: "example4-exfo-ftb4ftbx730c-mfdgainer-1310nm.sor",
+    vendor: "EXFO",
+    state: "unverified",
+    variant: null,
+    source: "vendor",
+  },
+  {
+    file: "example4-exfo-ftb4ftbx730c-mfdgainer-1550nm.sor",
+    vendor: "EXFO",
+    state: "unverified",
+    variant: null,
+    source: "vendor",
+  },
+  {
+    file: "example5-exfo-rtu2ftbx735c-sm7r-ea-hrd.sor",
+    vendor: "EXFO",
+    state: "unverified",
+    variant: null,
+    source: "vendor",
+  },
 ];
 
 function diffBytes(a, b) {
@@ -45,21 +90,17 @@ for (const item of cases) {
     ? false
     : `нет ${item.file}: скачайте образец otdrs в tests/fixtures-public (LGPL-3.0)`;
 
-  test(`${item.vendor} ${item.file}: CRC variant is ${item.variant ?? "not confirmed"}`, { skip }, () => {
+  test(`${item.vendor} ${item.file}: CRC state is ${item.state}`, { skip }, () => {
     const sor = parseSor(load(item.file));
-    if (item.variant) {
-      assert.equal(sor.checksum.variant, item.variant);
-      assert.equal(sor.checksum.status, "ok");
-      assert.equal(sor.checksum.match, true);
-    } else {
-      assert.equal(sor.checksum.variant, null);
-      assert.equal(sor.checksum.status, "unconfirmed");
-      assert.equal(sor.checksum.match, false);
-      // Neither known algorithm explains the stored value.
-      for (const calculated of Object.values(sor.checksum.variants)) {
-        assert.notEqual(calculated, sor.checksum.stored);
-      }
-    }
+    assert.equal(sor.checksumState, item.state);
+    assert.equal(sor.checksum?.variant ?? null, item.variant);
+    assert.equal(sor.checksum?.match, item.variant !== null);
+  });
+
+  test(`${item.vendor} ${item.file}: structure is intact`, { skip }, () => {
+    const sor = parseSor(load(item.file));
+    assert.equal(sor.integrity, "ok");
+    assert.deepEqual(sor.integrityIssues, []);
   });
 
   test(`${item.vendor} ${item.file}: timestamp edit changes exactly 6 bytes`, { skip }, () => {
@@ -72,23 +113,18 @@ for (const item of cases) {
 
     const after = parseSor(out);
     assert.equal(after.fxd.timestamp, next);
-    assert.equal(after.checksum.status, "ok");
-    assert.equal(after.checksum.match, true);
-    assert.equal(after.checksum.variant, item.variant ?? "ccitt-false");
+    assert.equal(after.integrity, "ok");
+    // A vendor CRC cannot be reproduced, so the writer falls back to
+    // CCITT-FALSE; a standard variant is preserved.
+    assert.equal(after.checksumState, item.variant ? item.state : "ok-ccitt-false");
   });
 
-  test(`${item.vendor} ${item.file}: writer keeps or reports the CRC variant`, { skip }, () => {
+  test(`${item.vendor} ${item.file}: writer preserves or names the source CRC`, { skip }, () => {
     const buf = load(item.file);
     const out = updateSor(buf, { timestamp: editedTimestamp(parseSor(buf)) });
-    if (item.variant) {
-      assert.equal(out.checksumVariant, item.variant);
-      assert.equal(out.crcRecalculated, false);
-    } else {
-      // An unconfirmed source cannot be reproduced; CCITT-FALSE is written and
-      // the caller is told that the CRC was recalculated.
-      assert.equal(out.checksumVariant, "ccitt-false");
-      assert.equal(out.crcRecalculated, true);
-    }
+    assert.equal(out.checksumVariant, item.variant ?? "ccitt-false");
+    assert.equal(out.crcSource, item.source);
+    assert.equal(out.crcRecalculated, true, "the CRC changed with the edit");
   });
 
   if (item.variant) {

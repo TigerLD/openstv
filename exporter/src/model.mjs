@@ -60,7 +60,9 @@ export function toModel(sor, name = "") {
     },
     checksumOk: sor.checksum?.match ?? null,
     checksumVariant: sor.checksum?.variant ?? null,
-    checksumStatus: sor.checksum?.status ?? null,
+    checksumState: sor.checksumState ?? sor.checksum?.state ?? "missing",
+    integrity: sor.integrity ?? "ok",
+    integrityIssues: sor.integrityIssues ?? [],
     trace: sor.data ? Array.from(sor.data.points) : [],
   };
   model.fiberLengthM = fiberLengthM(model);

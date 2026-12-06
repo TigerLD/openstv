@@ -56,26 +56,37 @@ function cksumIndex(blocks) {
 
 // The CRC initial value is vendor-specific (CCITT-FALSE 0xFFFF vs XMODEM
 // 0x0000). Keep the variant the source file actually used. If the stored CRC
-// matches no known variant, write CCITT-FALSE and report that it was
-// recalculated, so the caller can warn the user.
+// matches no known variant, write CCITT-FALSE and record that the source was
+// vendor-specific, so the caller can warn the user.
 function checksumPlan(buf, table) {
   const cksum = table.blocks.find((b) => b.name === "Cksum");
-  if (!cksum) return { variant: "ccitt-false", recalculated: false };
+  if (!cksum) {
+    return { variant: "ccitt-false", source: "missing", stored: null, pos: null };
+  }
   const pos = cksum.dataStart;
   if (pos + 2 > buf.length || pos + 2 > cksum.start + cksum.size) {
-    return { variant: "ccitt-false", recalculated: true };
+    return { variant: "ccitt-false", source: "vendor", stored: null, pos };
   }
-  const variant = detectChecksumVariant(buf.subarray(0, pos), buf.readUInt16LE(pos));
-  return variant
-    ? { variant, recalculated: false }
-    : { variant: "ccitt-false", recalculated: true };
+  const stored = buf.readUInt16LE(pos);
+  const variant = detectChecksumVariant(buf.subarray(0, pos), stored);
+  return {
+    variant: variant ?? "ccitt-false",
+    source: variant ? "standard" : "vendor",
+    stored,
+    pos,
+  };
 }
 
 // Buffers are extensible: keep the write diagnostics next to the bytes without
 // changing the return type every caller already relies on.
 function withChecksumInfo(result, plan) {
+  let recalculated = false;
+  if (plan.pos !== null && plan.pos + 2 <= result.length) {
+    recalculated = plan.stored === null || result.readUInt16LE(plan.pos) !== plan.stored;
+  }
   Object.defineProperty(result, "checksumVariant", { value: plan.variant, enumerable: false });
-  Object.defineProperty(result, "crcRecalculated", { value: plan.recalculated, enumerable: false });
+  Object.defineProperty(result, "crcSource", { value: plan.source, enumerable: false });
+  Object.defineProperty(result, "crcRecalculated", { value: recalculated, enumerable: false });
   return result;
 }
 

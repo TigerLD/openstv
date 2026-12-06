@@ -9,6 +9,7 @@ import { writeEventsCsv } from "./csv.mjs";
 import { refuseSymlink } from "./paths.mjs";
 import { updateSor, readMetadata } from "./writer.mjs";
 import { translator } from "./i18n.mjs";
+import { checksumRecalculatedText } from "./format.mjs";
 
 export const SOR_EXT = new Set([".sor", ".msor", ".csor", ".trc"]);
 
@@ -76,8 +77,9 @@ export function traceRow(model) {
     events: model.events.length,
     rangeKm: +(model.rangeM / 1000).toFixed(3),
     pulse: model.pulseNs.join("/"),
-    crc: model.checksumStatus,
+    crc: model.checksumState,
     crcVariant: model.checksumVariant,
+    integrity: model.integrity,
   };
 }
 
@@ -260,7 +262,9 @@ export function transformFiles(files, opts) {
         refuseSymlink(outPath);
         try {
           const out = updateSor(buf, edits);
-          if (out.crcRecalculated) warnings.push({ file, warning: t("crc.recalculated") });
+          if (out.crcRecalculated) {
+            warnings.push({ file, warning: checksumRecalculatedText(out.crcSource, t) });
+          }
           writeFileSync(outPath, out, { flag: "wx" });
         } catch (e) {
           if (e.code === "EEXIST") {

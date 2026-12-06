@@ -20,7 +20,7 @@ import {
 } from "./src/core.mjs";
 import { openBrowserUrl, startGui } from "./src/gui.mjs";
 import { instanceFiles } from "./src/instance.mjs";
-import { checksumStatusText } from "./src/format.mjs";
+import { checksumStateText, integrityText } from "./src/format.mjs";
 import { translator } from "./src/i18n.mjs";
 
 const VERSION = "1.5.1";
@@ -106,7 +106,8 @@ function printInspect(models) {
     console.log(`  дата: ${m.date.toISOString()}  λ=${m.wavelengthNm} нм  импульс=${m.pulseNs.join("/")} нс`);
     console.log(`  точек: ${m.points}  длина: ${(m.rangeM / 1000).toFixed(3)} км  разрешение: ${m.resolutionM.toFixed(3)} м  n=${m.ior}`);
     console.log(`  кабель: ${m.gen.cableId}  волокно: ${m.gen.fiberId}  оператор: ${m.gen.operator}`);
-    console.log(`  прибор: ${m.sup.otdr}  S/N: ${m.sup.otdrSerial}  ПО: ${m.sup.software}  ${checksumStatusText(m.checksumStatus, m.checksumVariant, t)}`);
+    console.log(`  прибор: ${m.sup.otdr}  S/N: ${m.sup.otdrSerial}  ПО: ${m.sup.software}  ${checksumStateText(m.checksumState, t)}`);
+    console.log(`  целостность: ${integrityText(m.integrity, t)}`);
     for (const e of m.events) {
       console.log(
         `   #${e.number}  ${(e.distanceM / 1000).toFixed(6)} км  потери ${e.spliceLossDb.toFixed(3)} дБ  ` +

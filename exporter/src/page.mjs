@@ -477,21 +477,23 @@ async function api(path, body) {
   return j;
 }
 function p2(n) { return String(n).padStart(2, "0"); }
-function crcVariantName(v) { return v === "xmodem" ? "XMODEM" : "CCITT-FALSE"; }
-function crcText(p) {
-  if (!p || !p.checksumStatus) return "—";
-  if (p.checksumStatus === "ok") return "CRC OK (" + crcVariantName(p.checksumVariant) + ")";
-  if (p.checksumStatus === "unconfirmed") return "CRC не подтверждена (возможно, вендорская)";
-  return "CRC BAD";
+function crcShort(state) {
+  if (state === "ok-ccitt-false") return "OK (стандартная)";
+  if (state === "ok-xmodem") return "OK (XMODEM)";
+  if (state === "unverified") return "не подтв.";
+  return "—";
 }
-function crcShort(status, variant) {
-  if (status === "ok") return "OK (" + crcVariantName(variant) + ")";
-  return status === "unconfirmed" ? "не подтв." : status === "bad" ? "BAD" : "—";
+function crcText(p) {
+  if (p && p.checksumText) return p.checksumText;
+  var state = p && p.checksumState;
+  if (state === "ok-ccitt-false") return "CRC OK (стандартная)";
+  if (state === "ok-xmodem") return "CRC OK (XMODEM)";
+  if (state === "unverified") return "CRC не подтверждена (вендорская)";
+  if (state === "missing") return "CRC отсутствует";
+  return "—";
 }
 function logCrcRecalculated(j) {
-  if (j && j.crcRecalculated) {
-    log("CRC пересчитана: исходная не подтверждена, записан вариант CCITT-FALSE", "warn");
-  }
+  if (j && j.crcWarning) log(j.crcWarning, "warn");
 }
 function fmtDate(iso) {
   var d = new Date(iso);
@@ -524,8 +526,8 @@ function render() {
       tr.appendChild(c);
     });
     var crc = document.createElement("td");
-    crc.textContent = crcShort(r.crc, r.crcVariant);
-    if (r.crc === "bad") crc.className = "bad";
+    crc.textContent = crcShort(r.crc);
+    if (r.integrity === "broken") crc.className = "bad";
     tr.appendChild(crc);
     tr.title = r.file;
     tr.addEventListener("click", function (e) {
@@ -753,6 +755,7 @@ function renderParams(d) {
     ["ПО", p.software || "—"],
     ["Формат", "Bellcore v" + d.format],
     ["CRC", crcText(p)],
+    ["Целостность", p.integrityText || "—"],
     ["Кабель", p.cable || "—"],
     ["Волокно", p.fiber || "—"],
     ["Оператор", p.operator || "—"],
@@ -911,7 +914,7 @@ async function openTrace(path) {
     $("#vName").textContent = d.name;
     $("#vMeta").textContent = "v" + d.format + " · " + fmtKm(d.rangeM) + " км · точек " + d.points +
       " · событий " + d.events.length +
-      (d.params.checksumStatus ? " · " + crcText(d.params) : "");
+      (d.params.checksumState ? " · " + crcText(d.params) : "");
     renderParams(d);
     renderEvents(d);
     fillEdit(d);
@@ -1576,7 +1579,7 @@ async function doMeasure() {
       averagingTimeS: $("#mAveraging").value.trim()
     });
     log("Параметры измерения записаны: " + j.written + " из " + files.length + " → " + j.target, "ok");
-    if (j.crcRecalculated) log("CRC пересчитана: исходная не подтверждена, записан вариант CCITT-FALSE", "warn");
+    (j.warnings || []).slice(0, 20).forEach(function (w) { log(w.warning + ": " + w.file, "warn"); });
     j.errors.slice(0, 20).forEach(function (e) { log("пропуск: " + e.file + " — " + e.error, "warn"); });
   } catch (e) {
     log(e.message, "err");
@@ -2122,8 +2125,17 @@ const PAGE_EN = [
   ["План", "Plan"],
   ["ошибок", "errors"],
   ["предупреждений", "warnings"],
-  ["CRC не подтверждена (возможно, вендорская)", "CRC not confirmed (possibly vendor-specific)"],
-  ["CRC пересчитана: исходная не подтверждена, записан вариант CCITT-FALSE", "CRC recalculated: the original was not confirmed, CCITT-FALSE written"],
+  ["CRC OK (стандартная)", "CRC OK (standard)"],
+  ["OK (стандартная)", "OK (standard)"],
+  ["CRC не подтверждена (вендорская)", "CRC not confirmed (vendor-specific)"],
+  ["CRC отсутствует", "CRC missing"],
+  ["CRC пересчитана, исходная была стандартная", "CRC recalculated, the source was standard"],
+  ["CRC пересчитана, исходная была вендорская", "CRC recalculated, the source was vendor-specific"],
+  ["CRC пересчитана, исходная отсутствовала", "CRC recalculated, the source had none"],
+  ["Целостность", "Integrity"],
+  ["структура в порядке", "structure OK"],
+  ["структурные предупреждения", "structural warnings"],
+  ["структура повреждена", "structure damaged"],
   ["не подтв.", "not confirmed"],
   ["из", "of"],
   ["просмотр рефлектограммы", "reflectogram view"],

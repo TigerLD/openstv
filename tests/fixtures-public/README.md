@@ -18,11 +18,13 @@ GPL-3.0).
 
 - `example1-noyes-ofl280.sor` — Noyes, CRC-16/CCITT-FALSE (init `0xFFFF`);
 - `example3-anritsu-accessmastermt9085.sor` — Anritsu, CRC-16/XMODEM (init `0x0000`);
+- `example1-noyes-ofl280-fastreporter-save.sor` — тот же Noyes после
+  пересохранения FileReporter; CRC не подтверждена (вендорская);
 - `example2-exfo-maxtester730c.sor`,
   `example4-exfo-ftb4ftbx730c-mfdgainer-1310nm.sor`,
   `example4-exfo-ftb4ftbx730c-mfdgainer-1550nm.sor`,
   `example5-exfo-rtu2ftbx735c-sm7r-ea-hrd.sor` — EXFO, CRC не подтверждена
-  ни одним из двух вариантов (возможно, вендорская).
+  ни одним из двух вариантов (вендорская).
 
 Исходники: https://github.com/JamesHarrison/otdrs/tree/main/data
 (Copyright (c) James Harrison and contributors, LGPL-3.0).

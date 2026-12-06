@@ -41,6 +41,7 @@ jobs:
         run: |
           for f in \
             example1-noyes-ofl280.sor \
+            example1-noyes-ofl280-fastreporter-save.sor \
             example2-exfo-maxtester730c.sor \
             example3-anritsu-accessmastermt9085.sor \
             example4-exfo-ftb4ftbx730c-mfdgainer-1310nm.sor \

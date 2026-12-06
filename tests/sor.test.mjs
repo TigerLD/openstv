@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parseSor } from "../exporter/src/sor.mjs";
+import { crc16ccitt } from "../exporter/src/blocks.mjs";
 import {
   readTraceData,
   readTraceEvents,
@@ -17,6 +18,14 @@ const fixtures = ["small.sor", "medium.sor", "long.sor"].map((name) => ({
   name,
   path: join(here, "fixtures", name),
 }));
+
+// Recompute the stored CRC over the whole file so a structural edit can be
+// tested without a CRC mismatch masking it.
+function reseal(buf) {
+  const out = Buffer.from(buf);
+  out.writeUInt16LE(crc16ccitt(out.subarray(0, out.length - 2)), out.length - 2);
+  return out;
+}
 
 for (const { name, path } of fixtures) {
   test(`${name}: parses as Bellcore v2 and keeps CRC`, () => {
@@ -85,3 +94,49 @@ test("an unterminated string at the block edge is reported in warnings", () => {
   assert.match(broken.warnings[0], /SupParams\.other/);
   assert.match(broken.warnings[0], /не завершена/);
 });
+
+test("trailing bytes break the layout even when the CRC is valid", () => {
+  const buf = readFileSync(fixtures[0].path);
+  const padded = Buffer.concat([buf, Buffer.from([0])]);
+  const sor = parseSor(padded);
+
+  // The stored CRC still covers the original bytes, so this is not a CRC
+  // problem: only the structural check may flag the file.
+  assert.equal(sor.checksumState, "ok-ccitt-false");
+  assert.equal(sor.integrity, "broken");
+  assert.ok(sor.integrityIssues.some((i) => i.code === "layout"));
+});
+
+test("DataPts and FxdParams point counts must agree", () => {
+  const buf = Buffer.from(readFileSync(fixtures[0].path));
+  const clean = parseSor(buf);
+  const block = clean.blocks.FxdParams;
+  let at = -1;
+  for (let i = block.dataStart; i + 4 <= block.start + block.size; i++) {
+    if (buf.readUInt32LE(i) === clean.fxd.numDataPoints) {
+      at = i;
+      break;
+    }
+  }
+  assert.ok(at > 0, "numDataPoints field must be found in FxdParams");
+  buf.writeUInt32LE(clean.fxd.numDataPoints + 1, at);
+
+  const sor = parseSor(reseal(buf));
+  assert.equal(sor.checksumState, "ok-ccitt-false");
+  assert.equal(sor.integrity, "broken");
+  assert.ok(sor.integrityIssues.some((i) => i.code === "points"));
+});
+
+test("an event outside the data window breaks the structure", () => {
+  const buf = Buffer.from(readFileSync(fixtures[0].path));
+  const clean = parseSor(buf);
+  const block = clean.blocks.KeyEvents;
+  // u16 count, then each event starts with u16 number and u32 distance.
+  buf.writeUInt32LE(0x00ffffff, block.dataStart + 2 + 2);
+
+  const sor = parseSor(reseal(buf));
+  assert.equal(sor.checksumState, "ok-ccitt-false");
+  assert.equal(sor.integrity, "broken");
+  assert.ok(sor.integrityIssues.some((i) => i.code === "event-outside"));
+});
+

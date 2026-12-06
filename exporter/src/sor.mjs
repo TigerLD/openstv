@@ -240,6 +240,86 @@ function parseDataPts(r, block, fxd) {
   return { n, numTraces, n2, n2Mismatch: n2 !== n, scale, countsPerDb, ref, raw, points };
 }
 
+// CRC states used by the whole app. "unverified" means the stored value does
+// not match either known variant; it is a vendor CRC, not evidence of damage.
+const CHECKSUM_STATE_BY_VARIANT = {
+  "ccitt-false": "ok-ccitt-false",
+  xmodem: "ok-xmodem",
+};
+
+// Structural integrity, independent of the CRC. A vendor CRC says nothing
+// about the block layout, so a damaged file must still be reported as broken.
+function checkIntegrity({ buf, map, fxd, events, data, checksum }) {
+  const issues = [];
+  const add = (level, code, message) => issues.push({ level, code, message });
+
+  if (map.blocks.length === 0) add("broken", "no-blocks", "в таблице нет блоков");
+  let total = map.mapSize;
+  for (const b of map.blocks) {
+    if (!(b.size > 0)) {
+      add("broken", "block-size", `блок ${b.name}: нулевой или отрицательный размер`);
+    } else if (map.format === 2 && b.size <= b.name.length) {
+      add("broken", "block-size", `блок ${b.name}: размер ${b.size} меньше имени`);
+    }
+    total += b.size;
+  }
+  if (total !== buf.length) {
+    add(
+      "broken",
+      "layout",
+      `сумма размеров блоков (${total}) не равна длине файла (${buf.length})`
+    );
+  }
+
+  const cksum = map.blocks.find((b) => b.name === "Cksum");
+  if (!cksum) {
+    add("warning", "cksum-missing", "блок Cksum отсутствует: CRC не проверена");
+  } else {
+    const expected = (map.format === 2 ? cksum.name.length + 1 : 0) + 2;
+    if (cksum.size !== expected) {
+      add("broken", "cksum-size", `Cksum: размер ${cksum.size}, ожидался ${expected}`);
+    }
+    if (cksum !== map.blocks.at(-1)) {
+      add("broken", "cksum-position", "Cksum должен быть последним блоком");
+    }
+    if (checksum?.truncated) {
+      add("broken", "cksum-truncated", "Cksum обрезан: нет двух байт CRC");
+    }
+  }
+
+  if (data && fxd && data.n !== fxd.numDataPoints) {
+    add(
+      "broken",
+      "points",
+      `DataPts: ${data.n} точек, FxdParams: ${fxd.numDataPoints}`
+    );
+  }
+  if (data?.n2Mismatch) {
+    add("warning", "points-declared", "DataPts: второе поле числа точек не совпадает");
+  }
+
+  if (data && events?.events?.length) {
+    const windowM = fxd.rangeM;
+    const far = Math.max(...events.events.map((e) => e.distanceM));
+    if (!Number.isFinite(far) || far < 0) {
+      add("warning", "event-distance", "событие с некорректной дистанцией");
+    } else if (Number.isFinite(windowM) && far > windowM + 1) {
+      add(
+        "broken",
+        "event-outside",
+        `событие на ${(far / 1000).toFixed(3)} км выходит за окно данных ${(windowM / 1000).toFixed(3)} км`
+      );
+    }
+  }
+
+  const state = issues.some((i) => i.level === "broken")
+    ? "broken"
+    : issues.length
+      ? "warnings"
+      : "ok";
+  return { state, issues };
+}
+
 export function parseSor(buffer) {
   try {
     const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
@@ -257,44 +337,74 @@ export function parseSor(buffer) {
     const data = blocks.DataPts ? parseDataPts(r, blocks.DataPts, fxd) : null;
 
     let checksum = null;
+    let checksumState = "missing";
     if (blocks.Cksum) {
       const crcPos = blocks.Cksum.dataStart;
       if (crcPos + 2 > buf.length || crcPos + 2 > blocks.Cksum.start + blocks.Cksum.size) {
         // A Cksum block cut short is a structural problem, not a vendor CRC.
+        // It is reported as "unverified" and integrity turns "broken".
         checksum = {
           stored: null,
           calculated: null,
           variants: null,
           variant: null,
           match: null,
-          status: "bad",
+          status: "unverified",
+          state: "unverified",
           truncated: true,
         };
+        checksumState = "unverified";
       } else {
         const stored = buf.readUInt16LE(crcPos);
+        // The stored CRC covers every byte before the Cksum field. For a valid
+        // file Cksum is last, so this is [0 .. length - 2).
         const data = buf.subarray(0, crcPos);
         const variants = {};
         for (const [variant, init] of Object.entries(CRC_VARIANTS)) {
           variants[variant] = crc16(data, init);
         }
         const variant = detectChecksumVariant(data, stored);
+        checksumState = variant ? CHECKSUM_STATE_BY_VARIANT[variant] : "unverified";
         checksum = {
           stored,
           // `calculated` keeps the historical CCITT-FALSE value; `variants`
-          // holds every known algorithm for diagnostics.
+          // holds every known variant for diagnostics.
           calculated: variants["ccitt-false"],
           variants,
           variant,
           match: variant !== null,
-          // "ok" — a known variant matched; "unconfirmed" — the file parsed but
-          // its CRC is vendor-specific. Only a structural problem yields "bad".
-          status: variant !== null ? "ok" : "unconfirmed",
+          // Legacy aliases; new code should use `state`.
+          status: variant !== null ? "ok" : "unverified",
+          state: checksumState,
           truncated: false,
         };
       }
     }
 
-    return { format, map, gen, sup, fxd, events: keyEvents, data, checksum, blocks, warnings: r.warnings };
+    const integrity = checkIntegrity({
+      buf,
+      map,
+      fxd,
+      events: keyEvents,
+      data,
+      checksum,
+    });
+
+    return {
+      format,
+      map,
+      gen,
+      sup,
+      fxd,
+      events: keyEvents,
+      data,
+      checksum,
+      checksumState,
+      integrity: integrity.state,
+      integrityIssues: integrity.issues,
+      blocks,
+      warnings: r.warnings,
+    };
   } catch (e) {
     if (e instanceof SorError) throw e;
     throw new SorError(`не удалось разобрать SOR: ${e.message}`);
@@ -339,7 +449,9 @@ export function summarize(sor, name = "") {
     computedTotalLossDb: computedTotal,
     checksum: sor.checksum?.match ?? null,
     checksumVariant: sor.checksum?.variant ?? null,
-    checksumStatus: sor.checksum?.status ?? null,
+    checksumState: sor.checksumState ?? sor.checksum?.state ?? "missing",
+    integrity: sor.integrity ?? "ok",
+    integrityIssues: sor.integrityIssues ?? [],
     eventList: ev.map((e) => ({
       n: e.number,
       distanceM: Number(e.distanceM.toFixed(2)),
