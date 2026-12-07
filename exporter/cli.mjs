@@ -23,7 +23,7 @@ import { instanceFiles } from "./src/instance.mjs";
 import { checksumStateText, integrityText } from "./src/format.mjs";
 import { translator } from "./src/i18n.mjs";
 
-const VERSION = "1.5.1";
+const VERSION = "1.6.0";
 
 const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обработка OTDR-трасс (SOR/Bellcore)
 

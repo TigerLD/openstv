@@ -13,6 +13,20 @@ contains none of its code, assets, texts or icons. The SOR format is implemented
 from the public Telcordia SR-4731 specification and files provided by the user.
 Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## What's new in 1.6.0
+
+- SOR CRC: four instrument behaviours are recognized. In addition to
+  CCITT-FALSE (Noyes and anonymized traces) and XMODEM (Anritsu), there is the
+  EXFO variant (init `0x2226` over the bytes up to the `Cksum` block) and
+  "CRC not written" (FiberCloud FC3200, field `0x0000`). An unknown vendor CRC
+  (Optix) is reported as "not confirmed", never as damage.
+- Structural integrity: bytes after the last block and a DataPts/FxdParams
+  point-count mismatch are warnings; truncation and a broken block layout are
+  damage.
+- Editing keeps the source CRC variant. For instruments that never write a
+  CRC the field stays zero unless "fill in a CRC for instruments that never
+  write one" is enabled in settings (CLI: `--recalc-crc`).
+
 ## What's new in 1.5.1
 
 - Linux MIME: `/usr/share/mime/packages/openstv.xml` now has a single
@@ -139,9 +153,9 @@ Ready-to-use files are in [Releases](https://github.com/TigerLD/openstv/releases
 
 | File | Purpose |
 |---|---|
-| `OpenSTV-1.5.1-win64.exe` | desktop app with its own Windows window (the only variant) |
-| `OpenSTV-1.5.1.AppImage` | Linux: the same app without installation (needs FUSE 2) |
-| `openstv-desktop_1.5.1_amd64.deb` | Linux: package for Debian/Ubuntu |
+| `OpenSTV-1.6.0-win64.exe` | desktop app with its own Windows window (the only variant) |
+| `OpenSTV-1.6.0.AppImage` | Linux: the same app without installation (needs FUSE 2) |
+| `openstv-desktop_1.6.0_amd64.deb` | Linux: package for Debian/Ubuntu |
 
 There are no separate `*-browser.exe` or `*-cli.exe` files in the release any
 more. The command line is available in the main file:
@@ -150,7 +164,7 @@ standalone SEA build can be built manually (`exporter/build.mjs`) and are not
 part of the release.
 
 Nothing needs to be installed. On the first run the desktop version unpacks
-into `%LOCALAPPDATA%\OpenSTV\1.5.1`; subsequent launches are instant.
+into `%LOCALAPPDATA%\OpenSTV\1.6.0`; subsequent launches are instant.
 The files are unsigned, so Windows SmartScreen may show a warning.
 
 ## Features

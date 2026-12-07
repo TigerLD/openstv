@@ -1,6 +1,6 @@
 {
   "name": "openstv",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "description": "OpenSTV — batch export and batch editing for OTDR traces (SOR)",
