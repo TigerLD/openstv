@@ -259,8 +259,10 @@ function checkIntegrity({ buf, map, fxd, events, data, checksum }) {
   if (map.blocks.length === 0) add("broken", "no-blocks", "в таблице нет блоков");
   let total = map.mapSize;
   for (const b of map.blocks) {
-    if (!(b.size > 0)) {
-      add("broken", "block-size", `блок ${b.name}: нулевой или отрицательный размер`);
+    if (b.size === 0) {
+      // Wavetek/JDSU/Viavi MTS 5100 files declare LnkParams with no body: the
+      // name is only in the Map. The trace is readable, so this is a warning.
+      add("warning", "empty-block", `блок ${b.name} объявлен без данных`);
     } else if (map.format === 2 && b.size <= b.name.length) {
       add("broken", "block-size", `блок ${b.name}: размер ${b.size} меньше имени`);
     }

@@ -286,6 +286,9 @@ function readGen(data) {
 }
 
 const BODY_NAME = (buf) => {
+  // An empty v2 block has no body and therefore no name inside it; the name is
+  // kept in the Map only.
+  if (buf.length === 0) return { name: "", dataStart: 0 };
   let p = 0;
   while (p < buf.length && buf[p] !== 0) p++;
   return { name: buf.toString("latin1", 0, p), dataStart: p + 1 };
@@ -300,6 +303,9 @@ function updateSorUnsafe(buf, edits = {}) {
   const parsed = readBlocks(buf);
   const crc = checksumPlan(buf, parsed, { recalcCrc: edits.recalcCrc === true });
   const blocks = parsed.blocks.map((b) => {
+    // Blocks declared without a body stay exactly as they are: size 0 and no
+    // body in Map or file.
+    if (b.body.length === 0) return b;
     const { name, dataStart } = BODY_NAME(b.body);
     const data = b.body.subarray(dataStart);
     if (name === "GenParams") {
@@ -481,6 +487,7 @@ function rewriteSorUnsafe(buf, patch = {}) {
   const crc = checksumPlan(buf, parsed, { recalcCrc: patch.recalcCrc === true });
   const format = 2;
   const blocks = parsed.blocks.map((b) => {
+    if (b.body.length === 0) return b;
     const { name, dataStart } = BODY_NAME(b.body);
     if (name === "DataPts" && patch.data) {
       return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), buildTraceData(patch.data)]) };

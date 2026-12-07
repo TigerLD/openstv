@@ -1,9 +1,9 @@
 # Публичные образцы SOR
 
 Эти файлы **не входят** в репозиторий: они распространяются под GPL-3.0,
-LGPL-3.0 и BSD-2-Clause, а OpenSTV — под MIT. CI скачивает их заново, а
-локальные тесты пропускаются, если файлов нет. Каталог `*.sor` исключён из
-git, поэтому случайно закоммитить образцы нельзя.
+LGPL-3.0, BSD-2-Clause и Apache-2.0, а OpenSTV — под MIT. CI скачивает их
+заново, а локальные тесты пропускаются, если файлов нет. Каталог `*.sor`
+исключён из git, поэтому случайно закоммитить образцы нельзя.
 
 ## Bellcore 1.0 (pyOTDR, GPL-3.0)
 
@@ -46,6 +46,25 @@ GPL-3.0).
 
 Исходники: https://github.com/mjuenema/otdrparser/tree/master/tests
 (Copyright (c) 2023 Markus Juenemann, BSD-2-Clause).
+
+## Bellcore 2.0: Wavetek/JDSU/Viavi и VanGuard (OTDRFile, Apache-2.0)
+
+- `Dem013je.sor`, `Dem013jo.sor`, `Dem015je.sor`, `Dem015je-jo.sor`,
+  `Dem015jo.sor`, `Dem023je.sor`, `Dem023jo.sor`, `Dem025je.sor`,
+  `Dem025jo.sor` — Wavetek/JDSU/Viavi MTS 5100. Блок `LnkParams` объявлен в
+  Map с размером 0, тела и имени в теле нет; кроме стандартных блоков есть
+  вендорские `WaveMTSParams`, `WavetekTwoMTS`, `WavetekThreeMTS`,
+  `WavetekFour4MTS`, `JDSUEvenementsMTS`, `BlocOtdrPrivate`,
+  `ViaviExtraInfoSignatureBlock`. CRC вендорская, ни один известный вариант
+  не совпал: `checksumState: "unverified"`, `integrity: "warnings"` (код
+  `empty-block`).
+- `A-B.1310.500nS.50Km.sor` — эмулятор VanGuard OTDR, 200000 точек; поле CRC
+  равно `0x0000`, `checksumState: "not-written"`.
+
+Исходники: https://github.com/BaldrAI/OTDRFile/tree/master/BaldrAI.OpenOTDR.OTDRFileTests/TestData/SORFiles
+(Copyright (c) BaldrAI, Apache-2.0). `tests/public-vendor-blocks.test.mjs`
+проверяет разбор, пустой `LnkParams`, сохранение вендорских блоков при правке
+и отсутствие записанной CRC.
 
 `tests/public-crc.test.mjs` проверяет определение варианта, структурную
 целостность и запись с сохранением варианта: для CCITT-FALSE, XMODEM и EXFO

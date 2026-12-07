@@ -65,6 +65,20 @@ jobs:
               -o "tests/fixtures-public/$f"
           done
           ls -l tests/fixtures-public
+      # Public SOR v2 traces from OTDRFile (Apache-2.0). Wavetek/JDSU/Viavi
+      # MTS 5100 files declare LnkParams with size 0 and carry vendor blocks;
+      # the VanGuard emulator file leaves the CRC field at 0x0000.
+      - name: Download public SOR v2 samples from OTDRFile (Apache-2.0, not committed)
+        shell: bash
+        run: |
+          for f in \
+            Dem013je.sor Dem013jo.sor Dem015je.sor Dem015je-jo.sor Dem015jo.sor \
+            Dem023je.sor Dem023jo.sor Dem025je.sor Dem025jo.sor \
+            A-B.1310.500nS.50Km.sor ; do
+            curl -fsSL "https://raw.githubusercontent.com/BaldrAI/OTDRFile/master/BaldrAI.OpenOTDR.OTDRFileTests/TestData/SORFiles/$f" \
+              -o "tests/fixtures-public/$f"
+          done
+          ls -l tests/fixtures-public
       - run: npm test
 
   build-linux:

@@ -104,7 +104,11 @@ function readTable(buf, p0, format) {
     const blockVersion = buf.readUInt16LE(p); p += 2;
     const size = buf.readUInt32LE(p); p += 4;
     if (!name.text) throw new SorError("таблица блоков: пустое имя блока");
-    if (format === 2 && size < name.text.length + 1) {
+    // v2 keeps the block name inside the body, so a non-empty body must be at
+    // least the name plus its NUL. Some Wavetek/JDSU/Viavi MTS 5100 files
+    // declare a block with size 0 instead: the name lives only in the Map and
+    // the body is absent. That is not a short block and must stay readable.
+    if (format === 2 && size !== 0 && size < name.text.length + 1) {
       throw new SorError(`таблица блоков: блок ${name.text} короче своего имени`);
     }
     if (size > buf.length) throw new SorError(`таблица блоков: блок ${name.text} больше файла`);
@@ -116,8 +120,9 @@ function readTable(buf, p0, format) {
   for (const e of entries) {
     if (e.size > buf.length - off) throw new SorError(`таблица блоков: блок ${e.name} выходит за конец файла`);
     // v2 stores the block name inside the body; v1 has a table entry only and
-    // the body starts with the first field.
-    const nameBytes = format === 2 ? e.name.length + 1 : 0;
+    // the body starts with the first field. An empty v2 block has no body at
+    // all, so its data starts where the block starts.
+    const nameBytes = format === 2 && e.size > 0 ? e.name.length + 1 : 0;
     blocks.push({
       ...e,
       start: off,
