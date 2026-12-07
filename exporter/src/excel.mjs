@@ -9,6 +9,7 @@ import { DASH, checksumStateText, integrityText } from "./format.mjs";
 import { translator } from "./i18n.mjs";
 import { decodeEventType } from "./sor.mjs";
 import { eventExceedances, limitsForWavelength } from "./thresholds.mjs";
+import { normalizeReportOptions, reportImage } from "./report.mjs";
 
 const THIN = { style: "thin", color: { argb: "FF9E9E9E" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
@@ -28,8 +29,11 @@ function eventColumns(t) {
   ];
 }
 
-function fmtDate(d) {
+function fmtDate(d, local = false) {
   const p = (n) => String(n).padStart(2, "0");
+  if (local) {
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
 }
 
@@ -43,47 +47,58 @@ function styleHeader(row) {
   row.height = 28;
 }
 
-function addInfo(ws, model, t, lang, thresholds) {
+function addInfo(ws, model, t, lang, thresholds, report) {
   const fl = fiberLoss(model);
-  const limits = limitsForWavelength(model.wavelengthNm, thresholds);
-  const rows = [
-    [t("report.info.file"), model.file],
-    [t("report.info.dateTime"), fmtDate(model.date)],
-    [t("report.info.wavelength"), model.wavelengthNm],
-    [t("report.info.fiberLength"), fl.lengthM == null ? "—" : +(fl.lengthM / 1000).toFixed(3)],
-    [t("report.info.window"), +(model.rangeM / 1000).toFixed(3)],
-    [t("report.info.resolution"), +model.resolutionM.toFixed(3)],
-    [t("report.info.points"), model.points],
-    [t("report.info.pulse"), model.pulseNs.join(" / ")],
-    [t("report.info.ior"), +model.ior.toFixed(5)],
-    [t("report.info.backscatter"), +model.backscatterDb.toFixed(2)],
-    [t("report.info.cable"), model.gen.cableId],
-    [t("report.info.fiber"), model.gen.fiberId],
-    [t("report.info.locationA"), model.gen.locationA],
-    [t("report.info.locationB"), model.gen.locationB],
-    [t("report.info.operator"), model.gen.operator],
-    [t("report.info.comment"), model.gen.comment],
-    [t("report.info.notice"), noticeText(model, lang) || "—"],
-    [t("report.info.computedLoss"), fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)],
-    [t("report.info.endLoss"), fl.endEventLossDb == null || fl.endEventLossDb === 0
-      ? "—"
-      : +fl.endEventLossDb.toFixed(3)],
-    [t("report.info.endLossChoice"), fl.endEventLossChoice == null
-      ? t("report.info.endLossNotSet")
-      : fl.endEventLossChoice === "include" ? t("report.info.endLossIncluded") : t("report.info.endLossExcluded")],
-    [t("report.info.instrumentLoss"), fl.instrumentDb == null ? "—" : +fl.instrumentDb.toFixed(3)],
-    [t("report.info.totalLoss"), fl.mainDb == null
-      ? "—"
-      : `${fl.mainDb.toFixed(3)} (${fl.mainSource === "instrument" ? t("report.info.mainInstrument") : t("report.info.mainComputed")})${
-          fl.endEventLossPending ? t("report.info.endLossPending") : ""
-        }`],
-    [t("report.info.summary"), summaryNotRecalculated(model) ? t("report.notice.stale") : t("report.info.summaryInstrument")],
-    [t("report.info.otdr"), model.sup.otdr],
-    [t("report.info.module"), model.sup.module],
-    [t("report.info.moduleSerial"), model.sup.moduleSerial],
-    [t("report.info.otdrSerial"), model.sup.otdrSerial],
-    [t("report.info.software"), model.sup.software],
-  ];
+  const limits = report.thresholds ? limitsForWavelength(model.wavelengthNm, thresholds) : null;
+  const rows = [];
+  if (report.fileName) rows.push([t("report.info.file"), model.file]);
+  if (report.workInfo) {
+    rows.push(
+      [t("report.info.dateTime"), fmtDate(model.date, report.localTime)],
+      [t("report.info.wavelength"), model.wavelengthNm],
+      [t("report.info.fiberLength"), fl.lengthM == null ? "—" : +(fl.lengthM / 1000).toFixed(3)],
+      [t("report.info.window"), +(model.rangeM / 1000).toFixed(3)],
+      [t("report.info.resolution"), +model.resolutionM.toFixed(3)],
+      [t("report.info.points"), model.points],
+      [t("report.info.pulse"), model.pulseNs.join(" / ")],
+      [t("report.info.ior"), +model.ior.toFixed(5)],
+      [t("report.info.backscatter"), +model.backscatterDb.toFixed(2)],
+      [t("report.info.cable"), model.gen.cableId],
+      [t("report.info.fiber"), model.gen.fiberId],
+    );
+  }
+  if (report.startEnd) {
+    rows.push(
+      [t("report.info.locationA"), model.gen.locationA],
+      [t("report.info.locationB"), model.gen.locationB],
+    );
+  }
+  if (report.operator) rows.push([t("report.info.operator"), model.gen.operator]);
+  if (report.comment) rows.push([t("report.info.comment"), model.gen.comment]);
+  rows.push([t("report.info.notice"), noticeText(model, lang) || "—"]);
+  if (report.workInfo) {
+    rows.push(
+      [t("report.info.computedLoss"), fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)],
+      [t("report.info.endLoss"), fl.endEventLossDb == null || fl.endEventLossDb === 0
+        ? "—"
+        : +fl.endEventLossDb.toFixed(3)],
+      [t("report.info.endLossChoice"), fl.endEventLossChoice == null
+        ? t("report.info.endLossNotSet")
+        : fl.endEventLossChoice === "include" ? t("report.info.endLossIncluded") : t("report.info.endLossExcluded")],
+      [t("report.info.instrumentLoss"), fl.instrumentDb == null ? "—" : +fl.instrumentDb.toFixed(3)],
+      [t("report.info.totalLoss"), fl.mainDb == null
+        ? "—"
+        : `${fl.mainDb.toFixed(3)} (${fl.mainSource === "instrument" ? t("report.info.mainInstrument") : t("report.info.mainComputed")})${
+            fl.endEventLossPending ? t("report.info.endLossPending") : ""
+          }`],
+      [t("report.info.summary"), summaryNotRecalculated(model) ? t("report.notice.stale") : t("report.info.summaryInstrument")],
+      [t("report.info.otdr"), model.sup.otdr],
+      [t("report.info.module"), model.sup.module],
+      [t("report.info.moduleSerial"), model.sup.moduleSerial],
+      [t("report.info.otdrSerial"), model.sup.otdrSerial],
+      [t("report.info.software"), model.sup.software],
+    );
+  }
   if (limits) {
     rows.push([
       t("report.info.thresholds"),
@@ -92,6 +107,14 @@ function addInfo(ws, model, t, lang, thresholds) {
         reflection: limits.reflectionDb == null ? DASH : limits.reflectionDb.toFixed(2),
       }),
     ]);
+  }
+  if (report.cursors) {
+    rows.push(
+      [t("report.info.cursorA"), 0],
+      [t("report.info.cursorB"), +(model.rangeM / 1000).toFixed(3)],
+      [t("report.info.cursorSpan"), +(model.rangeM / 1000).toFixed(3)],
+      [t("report.info.cursorLoss"), fl.mainDb == null ? "—" : +fl.mainDb.toFixed(3)],
+    );
   }
   for (const [label, value] of rows) {
     const r = ws.addRow([label, value]);
@@ -103,8 +126,8 @@ function addInfo(ws, model, t, lang, thresholds) {
   }
 }
 
-function addEvents(ws, model, t, lang, thresholds) {
-  const limits = limitsForWavelength(model.wavelengthNm, thresholds);
+function addEvents(ws, model, t, lang, thresholds, report) {
+  const limits = report.thresholds ? limitsForWavelength(model.wavelengthNm, thresholds) : null;
   const header = ws.addRow(eventColumns(t).map((c) => c.header));
   styleHeader(header);
   let exceeded = 0;
@@ -153,13 +176,29 @@ function addEvents(ws, model, t, lang, thresholds) {
   }
 }
 
-function addTraceSheet(wb, model, sheetName, t, lang, thresholds) {
+function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report) {
   const ws = wb.addWorksheet(sheetName ?? safeSheetName(model.file, new Set(), t));
   ws.columns = [
     { width: 32 },
     { width: 42 },
     ...eventColumns(t).slice(2).map((c) => ({ width: c.width })),
   ];
+  const logo = reportImage(report.logo);
+  if (logo) {
+    ws.addRow([]);
+    ws.getRow(1).height = 44;
+    const imageId = wb.addImage({ base64: logo.base64, extension: logo.extension });
+    ws.addImage(imageId, {
+      tl: { col: 4.4, row: 0.1 },
+      ext: { width: 150, height: 56 },
+    });
+  }
+  if (report.headerText) {
+    const head = ws.addRow([report.headerText]);
+    head.font = { bold: true, size: 12 };
+    head.alignment = { wrapText: true, vertical: "top" };
+    ws.mergeCells(head.number, 1, head.number, 7);
+  }
   const title = ws.addRow([t("report.title.trace")]);
   title.font = TITLE_FONT;
   ws.mergeCells(title.number, 1, title.number, 7);
@@ -170,12 +209,18 @@ function addTraceSheet(wb, model, sheetName, t, lang, thresholds) {
     alert.font = { bold: true, color: { argb: "FFB00020" } };
     ws.mergeCells(alert.number, 1, alert.number, 7);
   }
-  addInfo(ws, model, t, lang, thresholds);
+  addInfo(ws, model, t, lang, thresholds, report);
+  if (report.extraInfo) {
+    ws.addRow([]);
+    const extra = ws.addRow([report.extraInfo]);
+    extra.alignment = { wrapText: true, vertical: "top" };
+    ws.mergeCells(extra.number, 1, extra.number, 7);
+  }
   ws.addRow([]);
   const h = ws.addRow([t("report.title.events")]);
   h.font = LABEL_FONT;
   ws.addRow([]);
-  addEvents(ws, model, t, lang, thresholds);
+  addEvents(ws, model, t, lang, thresholds, report);
 
   if (Array.isArray(model.trace) && model.trace.length > 1) {
     ws.addRow([]);
@@ -192,12 +237,18 @@ function addTraceSheet(wb, model, sheetName, t, lang, thresholds) {
       ext: { width: 820, height: 292 },
     });
   }
+  if (report.footerText) {
+    ws.addRow([]);
+    const footer = ws.addRow([report.footerText]);
+    footer.alignment = { wrapText: true, vertical: "top" };
+    ws.mergeCells(footer.number, 1, footer.number, 7);
+  }
   return ws;
 }
 
 // One row per event across every trace: useful for sorting and filtering
 // splices, connectors and reflective events on a whole cable.
-function addEventSummarySheet(wb, models, t, lang) {
+function addEventSummarySheet(wb, models, t, lang, localTime = false) {
   const ws = wb.addWorksheet(t("report.sheet.events"));
   const header = ws.addRow([
     t("report.csv.file"), t("report.csv.date"), t("report.csv.cable"), t("report.csv.fiber"),
@@ -214,7 +265,7 @@ function addEventSummarySheet(wb, models, t, lang) {
     for (const e of m.events) {
       const row = ws.addRow([
         m.file,
-        fmtDate(m.date),
+        fmtDate(m.date, localTime),
         m.gen.cableId,
         m.gen.fiberId,
         e.number,
@@ -253,8 +304,9 @@ function safeSheetName(name, used = new Set(), t = translator("ru")) {
   return candidate;
 }
 
-export async function buildWorkbook(models, { summary = true, lang = "ru", thresholds = null } = {}) {
+export async function buildWorkbook(models, { summary = true, lang = "ru", thresholds = null, report = null } = {}) {
   const t = translator(lang);
+  const opts = normalizeReportOptions(report);
   const wb = new ExcelJS.Workbook();
   wb.creator = "OpenSTV";
   wb.created = new Date();
@@ -278,7 +330,7 @@ export async function buildWorkbook(models, { summary = true, lang = "ru", thres
       const fl = fiberLoss(m);
       const row = ws.addRow([
         m.file,
-        fmtDate(m.date),
+        fmtDate(m.date, opts.localTime),
         m.wavelengthNm,
         m.gen.cableId,
         m.gen.fiberId,
@@ -295,7 +347,7 @@ export async function buildWorkbook(models, { summary = true, lang = "ru", thres
       row.eachCell((cell) => (cell.border = BORDER));
     }
     ws.views = [{ state: "frozen", ySplit: 1 }];
-    addEventSummarySheet(wb, models, t, lang);
+    addEventSummarySheet(wb, models, t, lang, opts.localTime);
   }
 
   const usedSheets = new Set([
@@ -303,7 +355,7 @@ export async function buildWorkbook(models, { summary = true, lang = "ru", thres
     t("report.sheet.events").toLowerCase(),
   ]);
   for (const m of models) {
-    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets, t), t, lang, thresholds);
+    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets, t), t, lang, thresholds, opts);
   }
   return wb;
 }
@@ -317,8 +369,9 @@ export async function writeWorkbook(path, models, opts) {
 // Loss between two events selected by number, type, distance or range,
 // including fibre attenuation of every span in between. Mirrors the extended
 // report for GPON sections.
-export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, lang = "ru" } = {}) {
+export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, lang = "ru", report = null } = {}) {
   const t = translator(lang);
+  const opts = normalizeReportOptions(report);
   const wb = new ExcelJS.Workbook();
   wb.creator = "OpenSTV";
   wb.created = new Date();
@@ -354,7 +407,7 @@ export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, la
     if (loss == null) continue;
     const row = ws.addRow([
       m.file,
-      fmtDate(m.date),
+      fmtDate(m.date, opts.localTime),
       m.wavelengthNm,
       m.gen.cableId,
       m.gen.fiberId,

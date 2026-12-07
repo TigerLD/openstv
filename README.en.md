@@ -199,6 +199,9 @@ without an automated test, **[ ]** — not implemented.
 - [x] Event thresholds: separate values for 1310, 1550 and "other", for splice
   loss and reflection; exceedances are highlighted in the table and on the
   chart and included in Excel and printing — `tests/thresholds.test.mjs`
+- [x] Report settings for Excel and printing: which fields to include, a heading,
+  additional information, a signature, a PNG/JPEG logo and local time —
+  `tests/report-options.test.mjs`
 - [x] Editing the trace passport and events (add/edit/delete) with CRC
   recalculation — API tests `tests/api.test.mjs`, `tests/server.test.mjs`
 - [x] Trimming by A/B cursors and noise reduction of a section — API tests

@@ -26,6 +26,7 @@ import { allowPath, isAllowed } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
 import { summaryNotRecalculated } from "./notices.mjs";
 import { normalizeThresholds } from "./thresholds.mjs";
+import { normalizeReportOptions } from "./report.mjs";
 import { renderPage } from "./page.mjs";
 import { detectLang, normalizeLang, translator } from "./i18n.mjs";
 import { checksumRecalculatedText, checksumStateText, integrityText } from "./format.mjs";
@@ -454,7 +455,10 @@ async function handle(req, res, opts = {}) {
     }
     const abs = type === "csv"
       ? exportCsv(out, models, lang)
-      : await exportXlsx(out, models, lang, { thresholds: normalizeThresholds(body.thresholds) });
+      : await exportXlsx(out, models, lang, {
+        thresholds: normalizeThresholds(body.thresholds),
+        report: normalizeReportOptions(body.report),
+      });
     return sendJson(res, 200, {
       out: abs,
       traces: models.length,
@@ -978,7 +982,7 @@ async function handle(req, res, opts = {}) {
     const out = String(body.out ?? "").trim() ||
       join(resolve(files[0] ?? ".").replace(/[\\/][^\\/]+$/, ""), "span_report.xlsx");
     if (!isAllowed(opts.allowed, dirname(resolve(out)))) return denyPath(res, t);
-    const abs = await writeSpanReport(out, models, { eventA, eventB, lang });
+    const abs = await writeSpanReport(out, models, { eventA, eventB, lang, report: normalizeReportOptions(body.report) });
     return sendJson(res, 200, { out: abs, traces: models.length, eventA, eventB });
   }
 
@@ -1202,10 +1206,28 @@ async function handle(req, res, opts = {}) {
     });
   }
 
+  if (req.method === "POST" && url.pathname === "/api/logo") {
+    const body = await readJson(req, t);
+    const file = String(body.file ?? "").trim();
+    if (!file) return sendJson(res, 400, { error: t("api.noFile") });
+    if (!isAllowed(opts.allowed, file)) return denyPath(res, t);
+    const ext = extname(file).toLowerCase();
+    const mime = ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : null;
+    if (!mime) return sendJson(res, 400, { error: t("api.logoType") });
+    let buf;
+    try {
+      buf = readFileSync(file);
+    } catch (e) {
+      return sendJson(res, 400, { error: t("api.fileNotFound", { file }) });
+    }
+    if (buf.length > 4 * 1024 * 1024) return sendJson(res, 400, { error: t("api.logoTooLarge") });
+    return sendJson(res, 200, { dataUrl: `data:${mime};base64,${buf.toString("base64")}`, file });
+  }
+
   if (req.method === "POST" && url.pathname === "/api/browse") {
     const body = await readJson(req, t);
-    const kind = body.kind === "save" ? "save" : body.kind === "open" ? "open" : body.kind === "files" ? "files" : "dir";
-    const title = String(body.title ?? t(kind === "save" ? "api.browse.save" : kind === "files" ? "api.browse.files" : kind === "open" ? "api.browse.open" : "api.browse.dir"));
+    const kind = body.kind === "save" ? "save" : body.kind === "open" ? "open" : body.kind === "files" ? "files" : body.kind === "image" ? "image" : "dir";
+    const title = String(body.title ?? t(kind === "save" ? "api.browse.save" : kind === "files" ? "api.browse.files" : kind === "open" ? "api.browse.open" : kind === "image" ? "api.browse.image" : "api.browse.dir"));
     const initial = String(body.default ?? "");
     if (kind === "files") {
       const filter = t("api.filter.traces");
@@ -1216,6 +1238,12 @@ async function handle(req, res, opts = {}) {
     }
     if (kind === "open") {
       const filter = t("api.filter.traces");
+      const picked = await pickOpenFile(opts.dialogs, title, initial, filter);
+      if (picked) allowPath(opts.allowed, picked);
+      return sendJson(res, 200, { path: picked });
+    }
+    if (kind === "image") {
+      const filter = t("api.filter.images");
       const picked = await pickOpenFile(opts.dialogs, title, initial, filter);
       if (picked) allowPath(opts.allowed, picked);
       return sendJson(res, 200, { path: picked });

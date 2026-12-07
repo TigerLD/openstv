@@ -125,6 +125,11 @@ const PAGE_RU = `<!doctype html>
     #printArea h1 { font-size:15pt; margin:0 0 2px; }
     #printArea h2 { font-size:11pt; margin:12px 0 5px; color:#222; }
     #printArea .note { color:#555; margin-bottom:8px; font-size:8.5pt; }
+    #printArea .printhead { display:flex; align-items:flex-start; gap:16px; }
+    #printArea .printhead h1 { flex:1; }
+    #printArea .printhead img { max-height:64px; max-width:180px; object-fit:contain; }
+    #printArea .printtext { margin:4px 0 8px; white-space:pre-wrap; }
+    #printArea .printsign { margin-top:18px; white-space:pre-wrap; }
     #printArea table { width:100%; border-collapse:collapse; font-size:8.5pt; }
     #printArea th, #printArea td { border:1px solid #666; padding:2px 4px; text-align:left; }
     #printArea tr { page-break-inside:avoid; }
@@ -370,6 +375,7 @@ const PAGE_RU = `<!doctype html>
       <div class="row"><input id="csvOut"><button class="ghost" data-pick="csv">…</button></div>
       <button class="wide" id="doCsv">Экспорт CSV по выбранным</button>
       <button class="wide" id="doPrintAll">Печать / PDF по выбранным</button>
+      <button class="wide" id="openReportOptions">Настройки отчёта…</button>
 
       <h3>Участок A→B (GPON)</h3>
       <div class="row">
@@ -401,6 +407,37 @@ const PAGE_RU = `<!doctype html>
       <button class="wide" id="doProtocol">Создать протокол</button>
     </div>
     <div class="dlgfoot"><button data-close="dlgReports">Закрыть</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="dlgReportOptions" hidden>
+  <div class="dialog narrow">
+    <div class="dlgtitle"><span>Настройки отчёта</span><button data-close="dlgReportOptions">✕</button></div>
+    <div class="dlgbody">
+      <h3>Включить в отчёт</h3>
+      <div class="grid2">
+        <label class="chk"><input type="checkbox" id="repFileName" checked> Имя файла</label>
+        <label class="chk"><input type="checkbox" id="repWorkInfo" checked> Информация о работе</label>
+        <label class="chk"><input type="checkbox" id="repStartEnd" checked> Начало и конец</label>
+        <label class="chk"><input type="checkbox" id="repOperator"> Оператор</label>
+        <label class="chk"><input type="checkbox" id="repComment" checked> Комментарий</label>
+        <label class="chk"><input type="checkbox" id="repThresholds" checked> Пороговые значения</label>
+        <label class="chk"><input type="checkbox" id="repCursors"> Информация о курсорах</label>
+        <label class="chk"><input type="checkbox" id="repLocalTime" checked> локальное время</label>
+      </div>
+      <label class="fl">Надпись в начале отчёта</label>
+      <input id="repHeader" placeholder="например, ООО «Связь»">
+      <label class="fl">Дополнительная информация</label>
+      <textarea id="repExtra" rows="2"></textarea>
+      <label class="fl">Подпись в конце отчёта</label>
+      <input id="repFooter" placeholder="должность, фамилия">
+      <label class="fl">Логотип</label>
+      <div class="row"><input id="repLogoPath" readonly placeholder="PNG или JPEG"><button data-pick="repLogoPath">…</button><button id="repLogoClear">Убрать</button></div>
+      <img id="repLogoPreview" alt="" style="max-height:40px;max-width:220px;display:none;margin-top:4px">
+      <div class="hint" style="margin-top:4px">Логотип вставляется в Excel и печать. PNG или JPEG до 4 МБ.</div>
+      <div class="row" style="margin-top:10px"><button id="repDefaults">Значения по умолчанию</button></div>
+    </div>
+    <div class="dlgfoot"><button class="primary" data-close="dlgReportOptions">OK</button><button data-close="dlgReportOptions">Отмена</button></div>
   </div>
 </div>
 
@@ -460,7 +497,6 @@ const PAGE_RU = `<!doctype html>
           <tr><th>Другое</th><td><input id="thSpliceOther" value="0.20" inputmode="decimal"></td><td><input id="thReflOther" value="-50" inputmode="decimal"></td></tr>
         </tbody>
       </table>
-      <label class="chk" style="margin-top:6px"><input type="checkbox" id="setReportThresholds" checked> включать превышения в отчёт</label>
       <div class="row" style="margin-top:6px"><button id="thDefaults">Значения по умолчанию</button></div>
       <div class="hint" style="margin-top:4px">Отражение задаётся отрицательным (например, −50 дБ): событие отмечается, если отражение сильнее порога.</div>
       <label class="fl" for="setLang" style="margin-top:10px">Язык / Language</label>
@@ -519,8 +555,11 @@ function crcText(p) {
 function logCrcRecalculated(j) {
   if (j && j.crcWarning) log(j.crcWarning, "warn");
 }
-function fmtDate(iso) {
+function fmtDate(iso, local) {
   var d = new Date(iso);
+  if (local) {
+    return p2(d.getDate()) + "." + p2(d.getMonth() + 1) + "." + d.getFullYear() + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+  }
   return p2(d.getUTCDate()) + "." + p2(d.getUTCMonth() + 1) + "." + d.getUTCFullYear() + " " + p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes());
 }
 function selectedFiles() { return rows.filter(function (r) { return selected.has(r.path); }).map(function (r) { return r.path; }); }
@@ -767,7 +806,7 @@ function renderParams(d) {
   var p = d.params;
   var items = [
     ["Файл", d.name],
-    ["Дата измерения", fmtDate(p.date)],
+    ["Дата измерения", fmtDate(p.date, !!($("#repLocalTime") && $("#repLocalTime").checked))],
     ["Длина волны", p.wavelengthNm + " нм"],
     ["Импульс", p.pulseNs.join(" / ") + " нс"],
     ["Длина окна данных", fmtKm(d.rangeM) + " км"],
@@ -924,7 +963,7 @@ function eventExceeds(ev, th) {
 }
 function thresholdPayload() {
   if (!limitsEnabled()) return null;
-  if ($("#setReportThresholds") && !$("#setReportThresholds").checked) return null;
+  if ($("#repThresholds") && !$("#repThresholds").checked) return null;
   var bands = {};
   THRESHOLD_BANDS.forEach(function (band) {
     var suffix = band === "other" ? "Other" : band;
@@ -997,6 +1036,62 @@ function renderEvents(d) {
       limitNote.hidden = true;
     }
   }
+}
+
+// Report options are read from the "Report settings" dialog. The logo is kept
+// as a data URL in memory (only the path is stored in localStorage).
+var reportLogoDataUrl = "";
+function repChecked(id, fallback) {
+  var el = $("#" + id);
+  return el ? !!el.checked : fallback;
+}
+function reportOptions() {
+  return {
+    startEnd: repChecked("repStartEnd", true),
+    thresholds: repChecked("repThresholds", true) && limitsEnabled(),
+    workInfo: repChecked("repWorkInfo", true),
+    comment: repChecked("repComment", true),
+    fileName: repChecked("repFileName", true),
+    operator: repChecked("repOperator", false),
+    cursors: repChecked("repCursors", false),
+    localTime: repChecked("repLocalTime", true),
+    headerText: $("#repHeader") ? $("#repHeader").value.trim() : "",
+    extraInfo: $("#repExtra") ? $("#repExtra").value.trim() : "",
+    footerText: $("#repFooter") ? $("#repFooter").value.trim() : "",
+    logo: reportLogoDataUrl
+  };
+}
+function updateLogoPreview() {
+  var img = $("#repLogoPreview");
+  if (!img) return;
+  if (reportLogoDataUrl) {
+    img.src = reportLogoDataUrl;
+    img.style.display = "";
+  } else {
+    img.removeAttribute("src");
+    img.style.display = "none";
+  }
+}
+async function ensureReportLogo() {
+  var field = $("#repLogoPath");
+  var path = field ? field.value.trim() : "";
+  if (!path) {
+    reportLogoDataUrl = "";
+    updateLogoPreview();
+    return;
+  }
+  if (reportLogoDataUrl) {
+    updateLogoPreview();
+    return;
+  }
+  try {
+    var j = await api("/api/logo", { file: path });
+    reportLogoDataUrl = j.dataUrl || "";
+  } catch (e) {
+    reportLogoDataUrl = "";
+    log(e.message, "warn");
+  }
+  updateLogoPreview();
 }
 
 function fillEdit(d) {
@@ -1294,46 +1389,71 @@ $("#vApplyVisual").addEventListener("click", async function () {
   }
 });
 
-function buildPrintSection(d, withCursors) {
+function buildPrintSection(d, withCursors, report) {
   var p = d.params;
+  report = report || reportOptions();
   var saveView = view;
   view = { path: d.path, data: d, A: 0, B: d.rangeM, drag: null, z0: null, z1: null };
   var wrap = document.createElement("div");
   wrap.style.pageBreakAfter = "always";
 
+  function textBlock(cls, text) {
+    var el = document.createElement("div");
+    el.className = cls;
+    el.textContent = text;
+    return el;
+  }
+
+  if (report.headerText) wrap.appendChild(textBlock("printtext", report.headerText));
+
+  var head = document.createElement("div");
+  head.className = "printhead";
   var h1 = document.createElement("h1");
   h1.textContent = "Протокол рефлектограммы: " + d.name;
-  wrap.appendChild(h1);
+  head.appendChild(h1);
+  if (report.logo) {
+    var logo = document.createElement("img");
+    logo.src = report.logo;
+    logo.alt = "Логотип";
+    head.appendChild(logo);
+  }
+  wrap.appendChild(head);
   var note = document.createElement("div");
   note.className = "note";
   note.textContent = "OpenSTV __VERSION__ · сформировано " + new Date().toLocaleString("ru-RU");
   wrap.appendChild(note);
 
-  var params = [
-    ["Файл", d.path],
-    ["Дата измерения (UTC)", fmtDate(p.date)],
-    ["Длина волны", p.wavelengthNm + " нм"],
-    ["Импульс", p.pulseNs.join(" / ") + " нс"],
-    ["Длина окна данных", fmtKm(d.rangeM) + " км"],
-    ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtKm(d.fiberLengthM) + " км"],
-    ["Точек", String(d.points)],
-    ["Разрешение", (d.resolutionM * 1000).toFixed(0) + " мм"],
-    ["Показатель преломления", p.ior.toFixed(4)],
-    ["Кабель", p.cable || "—"],
-    ["Волокно", p.fiber || "—"],
-    ["Оператор", p.operator || "—"],
-    ["Начало (A)", p.locationA || "—"],
-    ["Конец (B)", p.locationB || "—"],
-    ["Прибор", [p.supplier, p.otdr].filter(Boolean).join(" ") || "—"],
-    ["Серийный номер", p.otdrSerial || "—"],
-    ["ПО", p.software || "—"]
-  ];
-  var printLimits = limitsEnabled() && (!$("#setReportThresholds") || $("#setReportThresholds").checked)
-    ? thresholdsFor(p.wavelengthNm)
-    : null;
+  var params = [];
+  if (report.fileName) params.push(["Файл", d.path]);
+  if (report.workInfo) {
+    params.push(
+      [report.localTime ? "Дата измерения" : "Дата измерения (UTC)", fmtDate(p.date, report.localTime)],
+      ["Длина волны", p.wavelengthNm + " нм"],
+      ["Импульс", p.pulseNs.join(" / ") + " нс"],
+      ["Длина окна данных", fmtKm(d.rangeM) + " км"],
+      ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtKm(d.fiberLengthM) + " км"],
+      ["Точек", String(d.points)],
+      ["Разрешение", (d.resolutionM * 1000).toFixed(0) + " мм"],
+      ["Показатель преломления", p.ior.toFixed(4)],
+      ["Кабель", p.cable || "—"],
+      ["Волокно", p.fiber || "—"],
+      ["Прибор", [p.supplier, p.otdr].filter(Boolean).join(" ") || "—"],
+      ["Серийный номер", p.otdrSerial || "—"],
+      ["ПО", p.software || "—"]
+    );
+  }
+  if (report.startEnd) {
+    params.push(["Начало (A)", p.locationA || "—"], ["Конец (B)", p.locationB || "—"]);
+  }
+  if (report.operator) params.push(["Оператор", p.operator || "—"]);
+  if (report.comment) params.push(["Комментарий", p.comment || "—"]);
+  var printLimits = report.thresholds ? thresholdsFor(p.wavelengthNm) : null;
   if (printLimits) {
     params.push(["Порог сварки", printLimits.splice == null ? "—" : printLimits.splice.toFixed(3) + " дБ"]);
     params.push(["Порог отражения", printLimits.reflection == null ? "—" : printLimits.reflection.toFixed(1) + " дБ"]);
+  }
+  if (report.cursors) {
+    params.push(["Курсор A", fmtKm(0) + " км"], ["Курсор B", fmtKm(d.rangeM) + " км"]);
   }
   var t = document.createElement("table");
   for (var i = 0; i < params.length; i += 2) {
@@ -1349,6 +1469,7 @@ function buildPrintSection(d, withCursors) {
     t.appendChild(tr);
   }
   wrap.appendChild(t);
+  if (report.extraInfo) wrap.appendChild(textBlock("printtext", report.extraInfo));
 
   var h2c = document.createElement("h2");
   h2c.textContent = "Рефлектограмма";
@@ -1368,13 +1489,13 @@ function buildPrintSection(d, withCursors) {
   h2e.textContent = "События";
   wrap.appendChild(h2e);
   var et = document.createElement("table");
-  var head = document.createElement("tr");
+  var eventHead = document.createElement("tr");
   ["№", "Расстояние, км", "Тип", "Потери, дБ", "Отражение, дБ", "Затухание, дБ/км", "Комментарий"].forEach(function (label) {
     var th = document.createElement("th");
     th.textContent = label;
-    head.appendChild(th);
+    eventHead.appendChild(th);
   });
-  et.appendChild(head);
+  et.appendChild(eventHead);
   d.events.forEach(function (ev) {
     var tr = document.createElement("tr");
     var reasons = eventExceeds(ev, printLimits);
@@ -1390,15 +1511,18 @@ function buildPrintSection(d, withCursors) {
     et.appendChild(tr);
   });
   wrap.appendChild(et);
+  if (report.footerText) wrap.appendChild(textBlock("printsign", report.footerText));
   view = saveView;
   return wrap;
 }
 
-function printReport() {
+async function printReport() {
   if (!view) return;
+  await ensureReportLogo();
+  var report = reportOptions();
   var area = $("#printArea");
   area.textContent = "";
-  area.appendChild(buildPrintSection(view.data, true));
+  area.appendChild(buildPrintSection(view.data, report.cursors, report));
   window.print();
 }
 
@@ -1407,11 +1531,13 @@ async function printAll() {
   if (!files.length) { log("Ничего не выбрано", "err"); return; }
   busy(true);
   try {
+    await ensureReportLogo();
+    var report = reportOptions();
     var area = $("#printArea");
     area.textContent = "";
     for (var i = 0; i < files.length; i++) {
       var d = await api("/api/trace", { file: files[i] });
-      area.appendChild(buildPrintSection(d, false));
+      area.appendChild(buildPrintSection(d, false, report));
     }
     log("Печать: " + files.length + " трасс", "ok");
     window.print();
@@ -1553,9 +1679,10 @@ async function doExport(type) {
     return;
   }
   busy(true);
+  await ensureReportLogo();
   log("Экспорт: " + files.length + " трасс …");
   try {
-    var j = await api("/api/export", { type: type, files: files, out: out, thresholds: thresholdPayload() });
+    var j = await api("/api/export", { type: type, files: files, out: out, thresholds: thresholdPayload(), report: reportOptions() });
     log("Готово: " + j.out + " · трасс " + j.traces + " · событий " + j.events, "ok");
     if (j.skipped && j.skipped.length) log("пропущено файлов: " + j.skipped.length, "warn");
   } catch (e) {
@@ -1605,12 +1732,14 @@ async function doSpan() {
   var files = selectedFiles();
   if (!files.length) { log("Ничего не выбрано", "err"); return; }
   busy(true);
+  await ensureReportLogo();
   try {
     var j = await api("/api/span", {
       files: files,
       out: $("#spanOut").value.trim(),
       eventA: spanCondition("#spanA", "#spanADist"),
-      eventB: spanCondition("#spanB", "#spanBDist")
+      eventB: spanCondition("#spanB", "#spanBDist"),
+      report: reportOptions()
     });
     log("Отчёт по участку: " + j.out + " · трасс " + j.traces, "ok");
   } catch (e) {
@@ -1712,7 +1841,14 @@ async function doMeasure() {
 async function pick(kind, targetId, title, def) {
   try {
     var j = await api("/api/browse", { kind: kind, title: title, default: def || "" });
-    if (j.path) $("#" + targetId).value = j.path;
+    if (j.path) {
+      $("#" + targetId).value = j.path;
+      if (targetId === "repLogoPath") {
+        reportLogoDataUrl = "";
+        await ensureReportLogo();
+      }
+      saveSettings();
+    }
   } catch (e) {
     log(e.message, "err");
   }
@@ -1893,7 +2029,43 @@ $("#thDefaults").addEventListener("click", function () {
   refreshThresholds();
   saveSettings();
 });
-$("#setReportThresholds").addEventListener("change", saveSettings);
+$("#openReportOptions").addEventListener("click", async function () {
+  openDlg("dlgReportOptions");
+  await ensureReportLogo();
+});
+$("#repLogoClear").addEventListener("click", function () {
+  $("#repLogoPath").value = "";
+  reportLogoDataUrl = "";
+  updateLogoPreview();
+  saveSettings();
+});
+$("#repDefaults").addEventListener("click", function () {
+  $("#repFileName").checked = true;
+  $("#repWorkInfo").checked = true;
+  $("#repStartEnd").checked = true;
+  $("#repOperator").checked = false;
+  $("#repComment").checked = true;
+  $("#repThresholds").checked = true;
+  $("#repCursors").checked = false;
+  $("#repLocalTime").checked = true;
+  $("#repHeader").value = "";
+  $("#repExtra").value = "";
+  $("#repFooter").value = "";
+  $("#repLogoPath").value = "";
+  reportLogoDataUrl = "";
+  updateLogoPreview();
+  saveSettings();
+  if (view) renderParams(view.data);
+});
+["repFileName", "repWorkInfo", "repStartEnd", "repOperator", "repComment", "repThresholds",
+  "repCursors", "repLocalTime"].forEach(function (id) {
+  var el = $("#" + id);
+  if (!el) return;
+  el.addEventListener("change", function () {
+    if (view) renderParams(view.data);
+    saveSettings();
+  });
+});
 $("#setFiles").addEventListener("change", function () {
   $("#work").classList.toggle("nofiles", !$("#setFiles").checked);
   saveSettings();
@@ -1943,6 +2115,10 @@ $("#doMeasure").addEventListener("click", doMeasure);
 document.querySelectorAll("[data-pick]").forEach(function (b) {
   b.addEventListener("click", function () {
     var id = b.getAttribute("data-pick");
+    if (id === "repLogoPath") {
+      pick("image", id, "Логотип", $("#" + id).value);
+      return;
+    }
     var isOut = id === "outDir" || id === "eOutDir" || id === "tOutDir" || id === "gOutDir";
     pick(isOut ? "dir" : "save", id, isOut ? "Папка результата" : "Куда сохранить", $("#" + id).value);
   });
@@ -1959,12 +2135,14 @@ function saveSettings() {
       "protoKind", "protoOut", "xlsxOut", "csvOut", "spanOut",
       "gRange", "gPoints", "gWave", "gPulse", "gIor", "gSlope", "gCable",
       "gFiber", "gOperator", "gName", "gOutDir", "spanA", "spanB",
-      "thSplice1310", "thRefl1310", "thSplice1550", "thRefl1550", "thSpliceOther", "thReflOther"].forEach(function (id) {
+      "thSplice1310", "thRefl1310", "thSplice1550", "thRefl1550", "thSpliceOther", "thReflOther",
+      "repHeader", "repExtra", "repFooter", "repLogoPath"].forEach(function (id) {
       var el = $("#" + id);
       if (el) s[id] = el.value;
     });
     ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setRecalcCrc", "lsa",
-      "setEventLimits", "setReportThresholds"].forEach(function (id) {
+      "setEventLimits", "repFileName", "repWorkInfo", "repStartEnd", "repOperator", "repComment",
+      "repThresholds", "repCursors", "repLocalTime"].forEach(function (id) {
       var el = $("#" + id);
       if (el) s[id] = !!el.checked;
     });
@@ -2007,6 +2185,26 @@ const PAGE_EN = [
   ["Показать или скрыть список файлов", "Show or hide the file list"],
   ["Настройки интерфейса хранятся локально в профиле приложения. Язык применяется сразу после перезагрузки страницы.", "Interface settings are stored locally in the application profile. The language is applied after the page reloads."],
   ["Пороги событий", "Event thresholds"],
+  ["Настройки отчёта…", "Report settings…"],
+  ["Настройки отчёта", "Report settings"],
+  ["Включить в отчёт", "Include in the report"],
+  ["Информация о работе", "Work information"],
+  ["Начало и конец", "Start and end"],
+  ["Пороговые значения", "Threshold values"],
+  ["Информация о курсорах", "Cursor information"],
+  ["локальное время", "local time"],
+  ["Надпись в начале отчёта", "Heading at the start of the report"],
+  ["например, ООО «Связь»", "for example, Acme Ltd"],
+  ["Дополнительная информация", "Additional information"],
+  ["Подпись в конце отчёта", "Signature at the end of the report"],
+  ["должность, фамилия", "position, name"],
+  ["Логотип вставляется в Excel и печать. PNG или JPEG до 4 МБ.", "The logo is inserted into Excel and printing. PNG or JPEG up to 4 MB."],
+  ["Логотип", "Logo"],
+  ["PNG или JPEG", "PNG or JPEG"],
+  ["Убрать", "Remove"],
+  ["Отмена", "Cancel"],
+  ["Курсор A", "Cursor A"],
+  ["Курсор B", "Cursor B"],
   ["Другое", "Other"],
   ["отмечать события, превышающие пороги", "flag events above the thresholds"],
   ["Сварка, дБ", "Splice, dB"],
