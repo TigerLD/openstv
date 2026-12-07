@@ -196,6 +196,9 @@ without an automated test, **[ ]** — not implemented.
 - [~] Trace viewing: chart, A/B cursors, zoom, event table, parameters
   (interface checked manually; server data covered by tests)
 - [~] Printing a report for one trace or all selected traces, saving to PDF
+- [x] Event thresholds: separate values for 1310, 1550 and "other", for splice
+  loss and reflection; exceedances are highlighted in the table and on the
+  chart and included in Excel and printing — `tests/thresholds.test.mjs`
 - [x] Editing the trace passport and events (add/edit/delete) with CRC
   recalculation — API tests `tests/api.test.mjs`, `tests/server.test.mjs`
 - [x] Trimming by A/B cursors and noise reduction of a section — API tests

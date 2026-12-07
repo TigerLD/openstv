@@ -81,10 +81,16 @@ const PAGE_RU = `<!doctype html>
   tbody td { border:1px solid #e6e6e6; padding:1px 5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   tbody tr:nth-child(even) td { background:#fafafa; }
   tbody tr:hover td { background:#eaf6ff; }
+  tbody tr.over td { background:#fff0f0; }
+  tbody tr.over td:nth-child(4), tbody tr.over td:nth-child(5) { color:#b00020; font-weight:600; }
   tbody tr.sel td { background:var(--sel); color:#fff; }
   th.r, td.r { text-align:right; }
   th.c, td.c { text-align:center; width:30px; }
   .bad { color:var(--err); font-weight:600; }
+  table.limits { width:100%; margin-top:4px; }
+  table.limits thead th { position:static; }
+  table.limits th, table.limits td { border:1px solid #d0d0d0; padding:2px 4px; }
+  table.limits input { width:76px; }
   /* ---- dialogs ---- */
   .overlay { position:fixed; inset:0; background:rgba(0,0,0,.18); display:flex; align-items:center; justify-content:center; z-index:100; }
   .overlay[hidden] { display:none; }
@@ -231,7 +237,7 @@ const PAGE_RU = `<!doctype html>
       <svg id="chart" viewBox="0 0 1000 340" preserveAspectRatio="none"></svg>
     </div>
     <div class="eventarea">
-      <div class="sidehead" style="display:flex;align-items:center;gap:10px">События<span class="hint" id="evSel"></span></div>
+      <div class="sidehead" style="display:flex;align-items:center;gap:10px">События<span class="hint" id="evSel"></span><span class="hint bad" id="vLimitNote" hidden></span></div>
       <div class="evtable">
         <table><thead><tr>
           <th>Тип</th><th class="r">№</th><th class="r">Дистанция, м</th>
@@ -444,6 +450,19 @@ const PAGE_RU = `<!doctype html>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setGrid" checked> сетка графика</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setEventMarks" checked> номера событий на графике</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setRecalcCrc"> дописывать CRC приборов, которые её не пишут</label>
+      <h3>Пороги событий</h3>
+      <label class="chk"><input type="checkbox" id="setEventLimits"> отмечать события, превышающие пороги</label>
+      <table class="limits">
+        <thead><tr><th>Длина волны</th><th>Сварка, дБ</th><th>Отражение, дБ</th></tr></thead>
+        <tbody>
+          <tr><th>1310 нм</th><td><input id="thSplice1310" value="0.20" inputmode="decimal"></td><td><input id="thRefl1310" value="-50" inputmode="decimal"></td></tr>
+          <tr><th>1550 нм</th><td><input id="thSplice1550" value="0.20" inputmode="decimal"></td><td><input id="thRefl1550" value="-50" inputmode="decimal"></td></tr>
+          <tr><th>Другое</th><td><input id="thSpliceOther" value="0.20" inputmode="decimal"></td><td><input id="thReflOther" value="-50" inputmode="decimal"></td></tr>
+        </tbody>
+      </table>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" id="setReportThresholds" checked> включать превышения в отчёт</label>
+      <div class="row" style="margin-top:6px"><button id="thDefaults">Значения по умолчанию</button></div>
+      <div class="hint" style="margin-top:4px">Отражение задаётся отрицательным (например, −50 дБ): событие отмечается, если отражение сильнее порога.</div>
       <label class="fl" for="setLang" style="margin-top:10px">Язык / Language</label>
       <select id="setLang"><option value="ru">Русский</option><option value="en">English</option></select>
       <div class="row" style="margin-top:10px"><button id="setReset">Сбросить сохранённые поля</button></div>
@@ -634,14 +653,19 @@ function chartSvg(rr) {
     o.push('<path d="' + span.join("") + '" fill="none" stroke="#00b050" stroke-width="2" stroke-linejoin="round"/>');
   }
 
-  // Event marks: short red ticks and number.
+  // Event marks: short red ticks and number. Events above the acceptance
+  // thresholds are drawn thicker and orange.
   var showMarks = !$("#setEventMarks") || $("#setEventMarks").checked;
+  var th = thresholdsFor(d.params.wavelengthNm);
   if (showMarks) d.events.forEach(function (ev) {
     if (ev.distanceM < rr.x0 || ev.distanceM > rr.x1) return;
     var ex = X(ev.distanceM);
-    o.push('<line x1="' + ex.toFixed(1) + '" y1="' + (T + 2) + '" x2="' + ex.toFixed(1) + '" y2="' + (T + 16) + '" stroke="#c00000" stroke-width="1.5"/>');
-    o.push('<line x1="' + ex.toFixed(1) + '" y1="' + (h - B - 16) + '" x2="' + ex.toFixed(1) + '" y2="' + (h - B - 2) + '" stroke="#c00000" stroke-width="1.5"/>');
-    o.push('<text x="' + (ex + 3).toFixed(1) + '" y="' + (T + 13) + '" font-size="10" fill="#c00000">' + ev.number + '</text>');
+    var over = !!eventExceeds(ev, th);
+    var color = over ? "#e36c0a" : "#c00000";
+    var width = over ? 2.5 : 1.5;
+    o.push('<line x1="' + ex.toFixed(1) + '" y1="' + (T + 2) + '" x2="' + ex.toFixed(1) + '" y2="' + (T + 16) + '" stroke="' + color + '" stroke-width="' + width + '"/>');
+    o.push('<line x1="' + ex.toFixed(1) + '" y1="' + (h - B - 16) + '" x2="' + ex.toFixed(1) + '" y2="' + (h - B - 2) + '" stroke="' + color + '" stroke-width="' + width + '"/>');
+    o.push('<text x="' + (ex + 3).toFixed(1) + '" y="' + (T + 13) + '" font-size="10" fill="' + color + '">' + ev.number + '</text>');
   });
 
   if (view.back) {
@@ -768,6 +792,11 @@ function renderParams(d) {
     ["Конец (B)", p.locationB || "—"],
     ["Комментарий", p.comment || "—"]
   ];
+  var th = thresholdsFor(p.wavelengthNm);
+  if (th) {
+    items.push(["Порог сварки", th.splice == null ? "—" : th.splice.toFixed(3) + " дБ"]);
+    items.push(["Порог отражения", th.reflection == null ? "—" : th.reflection.toFixed(1) + " дБ"]);
+  }
   var box = $("#vParams");
   box.textContent = "";
   var table = document.createElement("table");
@@ -857,6 +886,62 @@ function eventIcon(ev) {
   return "↳";
 }
 
+// Thresholds are a view setting: the trace itself is never changed. The
+// reflection limit is negative dB, as in FxdParams (-50 means a reflection
+// stronger than -50 dB is flagged).
+var THRESHOLD_BANDS = ["1310", "1550", "other"];
+function thresholdBand(nm) {
+  var n = Number(nm);
+  if (Math.abs(n - 1310) <= 50) return "1310";
+  if (Math.abs(n - 1550) <= 50) return "1550";
+  return "other";
+}
+function limitsEnabled() {
+  return !!($("#setEventLimits") && $("#setEventLimits").checked);
+}
+function thresholdNumber(id) {
+  var el = $("#" + id);
+  if (!el) return null;
+  var v = parseFloat(String(el.value).replace(",", "."));
+  return isFinite(v) ? v : null;
+}
+function thresholdsFor(nm) {
+  if (!limitsEnabled()) return null;
+  var band = thresholdBand(nm);
+  var suffix = band === "other" ? "Other" : band;
+  return {
+    band: band,
+    splice: thresholdNumber("thSplice" + suffix),
+    reflection: thresholdNumber("thRefl" + suffix)
+  };
+}
+function eventExceeds(ev, th) {
+  if (!th) return null;
+  var reasons = [];
+  if (th.splice != null && ev.spliceLossDb != null && ev.spliceLossDb > th.splice) reasons.push("сварка");
+  if (th.reflection != null && ev.reflectionLossDb != null && ev.reflectionLossDb > th.reflection) reasons.push("отражение");
+  return reasons.length ? reasons : null;
+}
+function thresholdPayload() {
+  if (!limitsEnabled()) return null;
+  if ($("#setReportThresholds") && !$("#setReportThresholds").checked) return null;
+  var bands = {};
+  THRESHOLD_BANDS.forEach(function (band) {
+    var suffix = band === "other" ? "Other" : band;
+    bands[band] = {
+      spliceDb: thresholdNumber("thSplice" + suffix),
+      reflectionDb: thresholdNumber("thRefl" + suffix)
+    };
+  });
+  return { enabled: true, bands: bands };
+}
+function refreshThresholds() {
+  if (!view) return;
+  renderParams(view.data);
+  renderEvents(view.data);
+  renderChart();
+}
+
 function renderEvents(d) {
   var tb = $("#vEvents");
   tb.textContent = "";
@@ -868,8 +953,15 @@ function renderEvents(d) {
     note.textContent = "";
     note.style.display = "none";
   }
+  var th = thresholdsFor(d.params.wavelengthNm);
+  var over = 0;
   d.events.forEach(function (ev) {
     var tr = document.createElement("tr");
+    var reasons = eventExceeds(ev, th);
+    if (reasons) {
+      tr.className = "over";
+      over++;
+    }
     var cells = [
       eventIcon(ev) + " " + ev.type,
       ev.number,
@@ -885,7 +977,8 @@ function renderEvents(d) {
       td.textContent = v;
       tr.appendChild(td);
     });
-    tr.title = "щелчок — выбрать событие и поставить курсор A, Shift+щелчок — курсор B";
+    var clickHint = "щелчок — выбрать событие и поставить курсор A, Shift+щелчок — курсор B";
+    tr.title = reasons ? "превышение порога: " + reasons.join(", ") + " · " + clickHint : clickHint;
     tr.addEventListener("click", function (e) {
       if (e.shiftKey) view.B = ev.distanceM; else view.A = ev.distanceM;
       if (view.B <= view.A) view.B = d.rangeM;
@@ -894,6 +987,16 @@ function renderEvents(d) {
     });
     tb.appendChild(tr);
   });
+  var limitNote = $("#vLimitNote");
+  if (limitNote) {
+    if (th) {
+      limitNote.textContent = over ? "превышения: " + over : "превышений нет";
+      limitNote.hidden = false;
+    } else {
+      limitNote.textContent = "";
+      limitNote.hidden = true;
+    }
+  }
 }
 
 function fillEdit(d) {
@@ -1225,6 +1328,13 @@ function buildPrintSection(d, withCursors) {
     ["Серийный номер", p.otdrSerial || "—"],
     ["ПО", p.software || "—"]
   ];
+  var printLimits = limitsEnabled() && (!$("#setReportThresholds") || $("#setReportThresholds").checked)
+    ? thresholdsFor(p.wavelengthNm)
+    : null;
+  if (printLimits) {
+    params.push(["Порог сварки", printLimits.splice == null ? "—" : printLimits.splice.toFixed(3) + " дБ"]);
+    params.push(["Порог отражения", printLimits.reflection == null ? "—" : printLimits.reflection.toFixed(1) + " дБ"]);
+  }
   var t = document.createElement("table");
   for (var i = 0; i < params.length; i += 2) {
     var tr = document.createElement("tr");
@@ -1267,6 +1377,11 @@ function buildPrintSection(d, withCursors) {
   et.appendChild(head);
   d.events.forEach(function (ev) {
     var tr = document.createElement("tr");
+    var reasons = eventExceeds(ev, printLimits);
+    if (reasons) {
+      tr.className = "over";
+      tr.title = "превышение порога: " + reasons.join(", ");
+    }
     [ev.number, fmtKm(ev.distanceM), ev.type, dbText(ev.spliceLossDb, 3), dbText(ev.reflectionLossDb, 1), dbText(ev.slopeDbPerKm, 3), ev.comment || ""].forEach(function (v) {
       var td = document.createElement("td");
       td.textContent = v;
@@ -1440,7 +1555,7 @@ async function doExport(type) {
   busy(true);
   log("Экспорт: " + files.length + " трасс …");
   try {
-    var j = await api("/api/export", { type: type, files: files, out: out });
+    var j = await api("/api/export", { type: type, files: files, out: out, thresholds: thresholdPayload() });
     log("Готово: " + j.out + " · трасс " + j.traces + " · событий " + j.events, "ok");
     if (j.skipped && j.skipped.length) log("пропущено файлов: " + j.skipped.length, "warn");
   } catch (e) {
@@ -1752,6 +1867,33 @@ $("#setEventMarks").addEventListener("change", function () {
   if (view) renderChart();
   saveSettings();
 });
+$("#setEventLimits").addEventListener("change", function () {
+  refreshThresholds();
+  saveSettings();
+});
+["thSplice1310", "thRefl1310", "thSplice1550", "thRefl1550", "thSpliceOther", "thReflOther"].forEach(function (id) {
+  var el = $("#" + id);
+  if (!el) return;
+  el.addEventListener("input", function () {
+    refreshThresholds();
+    saveSettings();
+  });
+  el.addEventListener("change", function () {
+    refreshThresholds();
+    saveSettings();
+  });
+});
+$("#thDefaults").addEventListener("click", function () {
+  $("#thSplice1310").value = "0.20";
+  $("#thRefl1310").value = "-50";
+  $("#thSplice1550").value = "0.20";
+  $("#thRefl1550").value = "-50";
+  $("#thSpliceOther").value = "0.20";
+  $("#thReflOther").value = "-50";
+  refreshThresholds();
+  saveSettings();
+});
+$("#setReportThresholds").addEventListener("change", saveSettings);
 $("#setFiles").addEventListener("change", function () {
   $("#work").classList.toggle("nofiles", !$("#setFiles").checked);
   saveSettings();
@@ -1816,11 +1958,13 @@ function saveSettings() {
     ["dir", "outDir", "tOutDir", "protoOrg", "protoObject", "protoCable", "protoNorm",
       "protoKind", "protoOut", "xlsxOut", "csvOut", "spanOut",
       "gRange", "gPoints", "gWave", "gPulse", "gIor", "gSlope", "gCable",
-      "gFiber", "gOperator", "gName", "gOutDir", "spanA", "spanB"].forEach(function (id) {
+      "gFiber", "gOperator", "gName", "gOutDir", "spanA", "spanB",
+      "thSplice1310", "thRefl1310", "thSplice1550", "thRefl1550", "thSpliceOther", "thReflOther"].forEach(function (id) {
       var el = $("#" + id);
       if (el) s[id] = el.value;
     });
-    ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setRecalcCrc", "lsa"].forEach(function (id) {
+    ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setRecalcCrc", "lsa",
+      "setEventLimits", "setReportThresholds"].forEach(function (id) {
       var el = $("#" + id);
       if (el) s[id] = !!el.checked;
     });
@@ -1862,6 +2006,20 @@ const PAGE_EN = [
   ['<html lang="ru">', '<html lang="en">'],
   ["Показать или скрыть список файлов", "Show or hide the file list"],
   ["Настройки интерфейса хранятся локально в профиле приложения. Язык применяется сразу после перезагрузки страницы.", "Interface settings are stored locally in the application profile. The language is applied after the page reloads."],
+  ["Пороги событий", "Event thresholds"],
+  ["Другое", "Other"],
+  ["отмечать события, превышающие пороги", "flag events above the thresholds"],
+  ["Сварка, дБ", "Splice, dB"],
+  ["включать превышения в отчёт", "include exceedances in the report"],
+  ["Значения по умолчанию", "Default values"],
+  ["Отражение задаётся отрицательным (например, −50 дБ): событие отмечается, если отражение сильнее порога.", "Reflection is entered as a negative value (for example, −50 dB): an event is flagged when its reflection is stronger than the limit."],
+  ["Порог сварки", "Splice threshold"],
+  ["Порог отражения", "Reflection threshold"],
+  ["превышение порога: ", "threshold exceeded: "],
+  ["превышения: ", "exceedances: "],
+  ["превышений нет", "no exceedances"],
+  ["сварка", "splice"],
+  ["отражение", "reflection"],
   ["Созданная трасса — моделирование; используйте её для проверки отчётов и печати.", "The created trace is simulated; use it to check reports and printing."],
   ["События: км; потери, дБ; отражение, дБ; комментарий — по одной строке", "Events: km; loss, dB; reflection, dB; comment — one per line"],
   ["Перетаскивание файлов работает в оконной версии OpenSTV: браузер не отдаёт путь к файлу", "Drag and drop works in the OpenSTV desktop app: a browser does not expose the file path"],

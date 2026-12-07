@@ -8,6 +8,7 @@ import { noticeText, reportNotices, summaryNotRecalculated } from "./notices.mjs
 import { DASH, checksumStateText, integrityText } from "./format.mjs";
 import { translator } from "./i18n.mjs";
 import { decodeEventType } from "./sor.mjs";
+import { eventExceedances, limitsForWavelength } from "./thresholds.mjs";
 
 const THIN = { style: "thin", color: { argb: "FF9E9E9E" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
@@ -42,8 +43,9 @@ function styleHeader(row) {
   row.height = 28;
 }
 
-function addInfo(ws, model, t, lang) {
+function addInfo(ws, model, t, lang, thresholds) {
   const fl = fiberLoss(model);
+  const limits = limitsForWavelength(model.wavelengthNm, thresholds);
   const rows = [
     [t("report.info.file"), model.file],
     [t("report.info.dateTime"), fmtDate(model.date)],
@@ -82,6 +84,15 @@ function addInfo(ws, model, t, lang) {
     [t("report.info.otdrSerial"), model.sup.otdrSerial],
     [t("report.info.software"), model.sup.software],
   ];
+  if (limits) {
+    rows.push([
+      t("report.info.thresholds"),
+      t("report.threshold.values", {
+        splice: limits.spliceDb == null ? DASH : limits.spliceDb.toFixed(2),
+        reflection: limits.reflectionDb == null ? DASH : limits.reflectionDb.toFixed(2),
+      }),
+    ]);
+  }
   for (const [label, value] of rows) {
     const r = ws.addRow([label, value]);
     r.getCell(1).font = LABEL_FONT;
@@ -92,10 +103,13 @@ function addInfo(ws, model, t, lang) {
   }
 }
 
-function addEvents(ws, model, t, lang) {
+function addEvents(ws, model, t, lang, thresholds) {
+  const limits = limitsForWavelength(model.wavelengthNm, thresholds);
   const header = ws.addRow(eventColumns(t).map((c) => c.header));
   styleHeader(header);
+  let exceeded = 0;
   for (const e of model.events) {
+    const reasons = eventExceedances(e, limits);
     const row = ws.addRow([
       e.number,
       decodeEventType(e.typeRaw, lang),
@@ -109,7 +123,12 @@ function addEvents(ws, model, t, lang) {
       cell.border = BORDER;
       if (col === 3 || col === 4 || col === 5 || col === 6) cell.numFmt = "0.000";
       cell.alignment = { vertical: "top", wrapText: col === 7 };
+      if (reasons.length) {
+        cell.font = { bold: true, color: { argb: "FFB00020" } };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF0F0" } };
+      }
     });
+    if (reasons.length) exceeded++;
   }
   // Loss totals: the instrument value is shown as such and the computed value
   // (events + slope) is printed separately, never mixed with it.
@@ -127,9 +146,14 @@ function addEvents(ws, model, t, lang) {
     row.getCell(4).font = LABEL_FONT;
     row.eachCell((cell) => (cell.border = BORDER));
   }
+  if (limits && exceeded > 0) {
+    const row = ws.addRow([t("report.threshold.legend", { n: exceeded })]);
+    row.font = { italic: true, color: { argb: "FFB00020" } };
+    ws.mergeCells(row.number, 1, row.number, 7);
+  }
 }
 
-function addTraceSheet(wb, model, sheetName, t, lang) {
+function addTraceSheet(wb, model, sheetName, t, lang, thresholds) {
   const ws = wb.addWorksheet(sheetName ?? safeSheetName(model.file, new Set(), t));
   ws.columns = [
     { width: 32 },
@@ -146,12 +170,12 @@ function addTraceSheet(wb, model, sheetName, t, lang) {
     alert.font = { bold: true, color: { argb: "FFB00020" } };
     ws.mergeCells(alert.number, 1, alert.number, 7);
   }
-  addInfo(ws, model, t, lang);
+  addInfo(ws, model, t, lang, thresholds);
   ws.addRow([]);
   const h = ws.addRow([t("report.title.events")]);
   h.font = LABEL_FONT;
   ws.addRow([]);
-  addEvents(ws, model, t, lang);
+  addEvents(ws, model, t, lang, thresholds);
 
   if (Array.isArray(model.trace) && model.trace.length > 1) {
     ws.addRow([]);
@@ -229,7 +253,7 @@ function safeSheetName(name, used = new Set(), t = translator("ru")) {
   return candidate;
 }
 
-export async function buildWorkbook(models, { summary = true, lang = "ru" } = {}) {
+export async function buildWorkbook(models, { summary = true, lang = "ru", thresholds = null } = {}) {
   const t = translator(lang);
   const wb = new ExcelJS.Workbook();
   wb.creator = "OpenSTV";
@@ -279,7 +303,7 @@ export async function buildWorkbook(models, { summary = true, lang = "ru" } = {}
     t("report.sheet.events").toLowerCase(),
   ]);
   for (const m of models) {
-    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets, t), t, lang);
+    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets, t), t, lang, thresholds);
   }
   return wb;
 }

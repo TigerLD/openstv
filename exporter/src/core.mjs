@@ -83,10 +83,10 @@ export function traceRow(model) {
   };
 }
 
-export async function exportXlsx(out, models, lang = "ru") {
+export async function exportXlsx(out, models, lang = "ru", opts = {}) {
   const abs = resolve(out);
   mkdirSync(dirname(abs), { recursive: true });
-  return writeWorkbook(abs, models, { summary: models.length > 1, lang });
+  return writeWorkbook(abs, models, { summary: models.length > 1, lang, ...opts });
 }
 
 export function exportCsv(out, models, lang = "ru") {

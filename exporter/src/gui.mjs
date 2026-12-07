@@ -25,6 +25,7 @@ import { rankBackCandidates } from "./bidir.mjs";
 import { allowPath, isAllowed } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
 import { summaryNotRecalculated } from "./notices.mjs";
+import { normalizeThresholds } from "./thresholds.mjs";
 import { renderPage } from "./page.mjs";
 import { detectLang, normalizeLang, translator } from "./i18n.mjs";
 import { checksumRecalculatedText, checksumStateText, integrityText } from "./format.mjs";
@@ -451,7 +452,9 @@ async function handle(req, res, opts = {}) {
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantCreateFolder", { error: e.message }) });
     }
-    const abs = type === "csv" ? exportCsv(out, models, lang) : await exportXlsx(out, models, lang);
+    const abs = type === "csv"
+      ? exportCsv(out, models, lang)
+      : await exportXlsx(out, models, lang, { thresholds: normalizeThresholds(body.thresholds) });
     return sendJson(res, 200, {
       out: abs,
       traces: models.length,
