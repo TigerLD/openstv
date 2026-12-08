@@ -15,6 +15,10 @@
   "dependencies": {
     "exceljs": "^4.4.0"
   },
+  "overrides": {
+    "unzipper": "^0.12.5",
+    "uuid": "^11.1.1"
+  },
   "devDependencies": {
     "esbuild": "^0.25.10",
     "postject": "^1.0.0-alpha.6"
