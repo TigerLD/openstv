@@ -97,7 +97,9 @@ await build({
   platform: "node",
   format: "cjs",
   target: "node22",
-  external: ["electron"],
+  // unzipper only loads @aws-sdk/client-s3 inside its S3 helper, which the
+  // reporter never calls; keep it external instead of bundling a cloud SDK.
+  external: ["electron", "@aws-sdk/client-s3"],
   legalComments: "none",
   logLevel: "warning",
 });
@@ -114,6 +116,7 @@ await build({
   platform: "node",
   format: "cjs",
   target: "node22",
+  external: ["@aws-sdk/client-s3"],
   legalComments: "none",
   logLevel: "warning",
 });
