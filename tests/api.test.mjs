@@ -33,6 +33,24 @@ async function setup(t) {
   return { base, token, dir, source, post };
 }
 
+test("a PNG screenshot is validated and written inside allowed folders", async (t) => {
+  const { dir, post } = await setup(t);
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const out = join(dir, "chart.png");
+  const ok = await post("/api/screenshot", { out, dataUrl: png });
+  assert.equal(ok.status, 200);
+  assert.ok(existsSync(out));
+  assert.ok(readFileSync(out).length > 0);
+
+  const bad = await post("/api/screenshot", { out, dataUrl: "data:text/plain;base64,AAAA" });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /PNG/);
+
+  const outside = await post("/api/screenshot", { out: join(dir, "..", "escape.png"), dataUrl: png });
+  assert.equal(outside.status, 403);
+  assert.match((await outside.json()).error, /вне/);
+});
+
 test("measurement parameters are written into the trace", async (t) => {
   const { dir, source, post } = await setup(t);
   const outDir = join(dir, "measured");

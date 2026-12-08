@@ -61,6 +61,10 @@ const PAGE_RU = `<!doctype html>
   .viewhead .spacer { flex:1; }
   .chartarea { flex:1; min-height:160px; padding:2px; background:#fff; border-bottom:1px solid #c8c8c8; }
   #chart { width:100%; height:100%; display:block; background:#fff; cursor:crosshair; touch-action:none; }
+  .navbar { flex:none; height:50px; padding:2px; background:#fff; border-bottom:1px solid #c8c8c8; }
+  .navbar[hidden] { display:none; }
+  #nav { width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
+  #nav.dragging { cursor:grabbing; }
   .eventarea { height:184px; display:flex; flex-direction:column; background:#fff; }
   .eventarea .evtable { flex:1; max-height:none; overflow:auto; }
   .side { overflow:auto; background:#fff; border-left:1px solid #c8c8c8; }
@@ -183,6 +187,7 @@ const PAGE_RU = `<!doctype html>
     <button data-cmd="bidir">Двунаправленный режим</button>
     <button data-cmd="crop">Обрезать по A/B</button>
     <button data-cmd="smooth">Шумоподавитель A/B</button>
+    <button data-cmd="png">Скриншот графика</button>
     <button data-cmd="visual">Правка графика</button>
   </div></div>
   <div class="menu" data-menu><button>Справка</button><div class="pop">
@@ -235,17 +240,21 @@ const PAGE_RU = `<!doctype html>
       <span class="meta" id="vMeta"></span>
       <span class="spacer"></span>
       <button class="ghost slim" id="vReveal" title="Открыть папку с файлом">📂</button>
+      <button class="ghost slim" id="vPng" title="Сохранить график в PNG">PNG</button>
       <button class="ghost slim" id="vPrint" title="Печать / PDF">🖨</button>
       <button class="ghost slim" id="vClose" title="Закрыть трассу">✕</button>
     </div>
     <div class="chartarea">
       <svg id="chart" viewBox="0 0 1000 340" preserveAspectRatio="none"></svg>
     </div>
+    <div class="navbar" id="navWrap" hidden>
+      <svg id="nav" preserveAspectRatio="none"></svg>
+    </div>
     <div class="eventarea">
       <div class="sidehead" style="display:flex;align-items:center;gap:10px">События<span class="hint" id="evSel"></span><span class="hint bad" id="vLimitNote" hidden></span></div>
       <div class="evtable">
         <table><thead><tr>
-          <th>Тип</th><th class="r">№</th><th class="r">Дистанция, м</th>
+          <th>Тип</th><th class="r">№</th><th class="r" id="evDistHead">Дистанция, м</th>
           <th class="r">Потери, дБ</th><th class="r">Отражение, дБ</th><th class="r">Затухание, дБ/км</th><th>Комментарий</th>
         </tr></thead><tbody id="vEvents"></tbody></table>
       </div>
@@ -273,7 +282,7 @@ const PAGE_RU = `<!doctype html>
     <div class="dlgbody">
       <h3>Событие</h3>
       <div class="edits">
-        <div><label class="fl">Расстояние, км</label><input id="evDist"></div>
+        <div><label class="fl" id="evDistLabel">Расстояние, км</label><input id="evDist"></div>
         <div><label class="fl">Потери, дБ</label><input id="evLoss" value="0"></div>
         <div><label class="fl">Отражение, дБ</label><input id="evRefl" value="0"></div>
         <div><label class="fl">Затухание, дБ/км</label><input id="evSlope" value="0"></div>
@@ -322,7 +331,7 @@ const PAGE_RU = `<!doctype html>
         <h3>Двунаправленное сравнение <span id="biDirMeta" style="font-weight:400;color:#666"></span></h3>
         <div class="evtable" style="max-height:220px">
           <table><thead><tr>
-            <th class="r">№</th><th class="r">Дистанция, м</th><th class="r">Прямые, дБ</th><th class="r">Обратные, дБ</th>
+            <th class="r">№</th><th class="r" id="biDistHead">Дистанция, км</th><th class="r">Прямые, дБ</th><th class="r">Обратные, дБ</th>
             <th class="r">Средние, дБ</th><th class="r">Отражение пр./обр.</th><th>Комментарий</th>
           </tr></thead><tbody id="biRows"></tbody></table>
         </div>
@@ -380,9 +389,9 @@ const PAGE_RU = `<!doctype html>
       <h3>Участок A→B (GPON)</h3>
       <div class="row">
         <span class="lbl">A №</span><input id="spanA" type="number" min="1" value="1" style="width:60px">
-        <span class="lbl">или км</span><input id="spanADist" type="number" step="0.001" style="width:78px">
+        <span class="lbl" id="spanDistAUnit">или км</span><input id="spanADist" type="number" step="0.001" style="width:78px">
         <span class="lbl">B №</span><input id="spanB" type="number" min="2" value="2" style="width:60px">
-        <span class="lbl">или км</span><input id="spanBDist" type="number" step="0.001" style="width:78px">
+        <span class="lbl" id="spanDistBUnit">или км</span><input id="spanBDist" type="number" step="0.001" style="width:78px">
       </div>
       <div class="row">
         <input id="spanOut" placeholder="span_report.xlsx">
@@ -486,6 +495,9 @@ const PAGE_RU = `<!doctype html>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setRatio"> пропорции графика 4:1 (иначе 1:1)</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setGrid" checked> сетка графика</label>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setEventMarks" checked> номера событий на графике</label>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" id="setNavigator" checked> навигатор по трассе</label>
+      <label class="fl" for="setUnits" style="margin-top:8px">Единицы длины</label>
+      <select id="setUnits"><option value="km">Километры</option><option value="m">Метры</option></select>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setRecalcCrc"> дописывать CRC приборов, которые её не пишут</label>
       <h3>Пороги событий</h3>
       <label class="chk"><input type="checkbox" id="setEventLimits"> отмечать события, превышающие пороги</label>
@@ -609,7 +621,33 @@ var editMode = false;
 var pendingEdits = [];
 var CH = { w: 1000, h: 340, l: 62, r: 18, t: 18, b: 36 };
 
-function fmtKm(m) { return (m / 1000).toFixed(3); }
+// The view/report unit switch only affects how distances are shown; SOR data,
+// the edit form and the API always stay in metres/kilometres.
+function units() {
+  var el = $("#setUnits");
+  return el && el.value === "m" ? "m" : "km";
+}
+function fmtDist(m) {
+  if (m == null || !isFinite(m)) return "—";
+  return units() === "m" ? m.toFixed(2) + " м" : (m / 1000).toFixed(3) + " км";
+}
+// Table cells follow the column header, which already names the unit.
+function fmtNum(m, digits) {
+  if (m == null || !isFinite(m)) return "—";
+  if (units() === "m") return m.toFixed(digits == null ? 2 : digits);
+  return (m / 1000).toFixed(digits == null ? 3 : Math.max(3, digits));
+}
+function distInput(m) {
+  return units() === "m" ? m.toFixed(2) : (m / 1000).toFixed(3);
+}
+function distInputToM(value) {
+  var n = parseFloat(String(value).replace(",", "."));
+  if (!isFinite(n)) return NaN;
+  return units() === "m" ? n : n * 1000;
+}
+function distHead() {
+  return units() === "m" ? "Дистанция, м" : "Дистанция, км";
+}
 function dbText(v, digits) { return v == null ? "—" : Number(v).toFixed(digits); }
 
 function viewRange() {
@@ -665,7 +703,9 @@ function chartSvg(rr) {
   for (i = 0; i <= 5; i++) {
     var tx = rr.x0 + (rr.x1 - rr.x0) * i / 5, px = X(tx);
     if (showGrid) o.push('<line x1="' + px.toFixed(1) + '" y1="' + T + '" x2="' + px.toFixed(1) + '" y2="' + (h - B) + '" stroke="#dfdfdf"/>');
-    var label = rr.x1 >= 2000 ? Math.round(tx) + "" : tx.toFixed(0);
+    var label = units() === "m"
+      ? (rr.x1 - rr.x0 >= 2000 ? Math.round(tx) + "" : tx.toFixed(0))
+      : (tx / 1000).toFixed(rr.x1 - rr.x0 >= 2000 ? 2 : 3);
     o.push('<text x="' + px.toFixed(1) + '" y="' + (h - B + 14) + '" font-size="11" fill="#333" text-anchor="middle">' + label + '</text>');
   }
   for (i = 0; i <= 4; i++) {
@@ -673,7 +713,7 @@ function chartSvg(rr) {
     if (showGrid) o.push('<line x1="' + L + '" y1="' + py.toFixed(1) + '" x2="' + (w - R) + '" y2="' + py.toFixed(1) + '" stroke="#dfdfdf"/>');
     o.push('<text x="' + (L - 6) + '" y="' + (py + 4).toFixed(1) + '" font-size="11" fill="#333" text-anchor="end">' + vy.toFixed(2) + '</text>');
   }
-  o.push('<text x="' + (w - R) + '" y="' + (h - 5) + '" font-size="10" fill="#555" text-anchor="end">м</text>');
+  o.push('<text x="' + (w - R) + '" y="' + (h - 5) + '" font-size="10" fill="#555" text-anchor="end">' + (units() === "m" ? "м" : "км") + '</text>');
   o.push('<text x="' + (L - 6) + '" y="' + (T - 4) + '" font-size="10" fill="#555" text-anchor="end">дБ</text>');
 
   // Full trace in black; the A..B span is drawn green on top.
@@ -725,27 +765,6 @@ function chartSvg(rr) {
     o.push(cursorMark("B", view.B, rr, X, T, h - B, "#0000d0"));
   }
 
-  // Overview inset in the upper right corner (whole trace + visible window).
-  if (!rr.hideCursors) {
-  var ow = Math.min(152, Math.round(w * 0.28)), oh = Math.min(58, Math.round(h * 0.22));
-  var ox = w - R - ow - 6, oy = T + 6;
-  var oxs = [], oymin = Infinity, oymax = -Infinity;
-  for (i = 0; i < xs.length; i++) {
-    if (ys[i] < oymin) oymin = ys[i];
-    if (ys[i] > oymax) oymax = ys[i];
-  }
-  if (xs.length && oymax > oymin) {
-    var maxM = d.rangeM || xs[xs.length - 1] || 1;
-    var step = Math.max(1, Math.floor(xs.length / 220));
-    for (i = 0; i < xs.length; i += step) {
-      oxs.push((ox + xs[i] / maxM * ow).toFixed(1) + "," + (oy + oh - (ys[i] - oymin) / (oymax - oymin) * oh).toFixed(1));
-    }
-    o.push('<rect x="' + ox + '" y="' + oy + '" width="' + ow + '" height="' + oh + '" fill="#ffffff" stroke="#808080"/>');
-    o.push('<polyline points="' + oxs.join(" ") + '" fill="none" stroke="#111" stroke-width="0.8"/>');
-    var vx0 = ox + rr.x0 / maxM * ow, vx1 = ox + rr.x1 / maxM * ow;
-    o.push('<rect x="' + vx0.toFixed(1) + '" y="' + oy + '" width="' + Math.max(1, vx1 - vx0).toFixed(1) + '" height="' + oh + '" fill="none" stroke="#0078d7"/>');
-  }
-  }
   return o.join("");
 }
 
@@ -756,6 +775,106 @@ function cursorMark(label, m, rr, X, T, B, color) {
   o.push('<path d="M' + (x - 4).toFixed(1) + ' ' + T + ' L' + (x + 4).toFixed(1) + ' ' + T + ' L' + x.toFixed(1) + ' ' + (T + 7) + ' Z" fill="' + color + '"/>');
   return o.join("");
 }
+
+// Navigator: a thin overview of the whole trace with a draggable window that
+// shows the visible range. It is drawn under the chart and mirrors zoom and
+// cursor movement; dragging the window pans, the wheel zooms, a double click
+// resets the zoom.
+var NAV = { w: 0, l: 8, r: 8, t: 4, b: 14 };
+function navVisible() {
+  return !!view && (!$("#setNavigator") || $("#setNavigator").checked);
+}
+function navPoint(evt) {
+  var svg = $("#nav"), r = svg.getBoundingClientRect(), maxM = view.data.rangeM || 1;
+  var vx = (evt.clientX - r.left) / (r.width || 1) * (NAV.w || 1);
+  return Math.max(0, Math.min(maxM, (vx - NAV.l) / ((NAV.w - NAV.l - NAV.r) || 1) * maxM));
+}
+function renderNav() {
+  var wrap = $("#navWrap"), svg = $("#nav");
+  if (!wrap || !svg) return;
+  if (!navVisible()) { wrap.hidden = true; return; }
+  wrap.hidden = false;
+  var d = view.data, s = d.samples, xs = s.x, ys = s.y;
+  var w = Math.max(240, (wrap.clientWidth || 600) - 4);
+  var h = Math.max(28, (wrap.clientHeight || 46) - 4);
+  var L = NAV.l, R = NAV.r, T = NAV.t, B = NAV.b;
+  NAV.w = w;
+  var maxM = d.rangeM || xs[xs.length - 1] || 1;
+  function X(m) { return L + m / maxM * (w - L - R); }
+  var o = ['<rect x="0" y="0" width="' + w + '" height="' + h + '" fill="#fbfbfb"/>'];
+  if (xs.length > 1) {
+    var ymin = Infinity, ymax = -Infinity, i;
+    for (i = 0; i < xs.length; i++) {
+      if (ys[i] < ymin) ymin = ys[i];
+      if (ys[i] > ymax) ymax = ys[i];
+    }
+    if (!(ymax > ymin)) { ymin = 0; ymax = 1; }
+    function Y(v) { return T + (ymax - v) / (ymax - ymin) * (h - T - B); }
+    var step = Math.max(1, Math.floor(xs.length / 400));
+    var pts = [];
+    for (i = 0; i < xs.length; i += step) {
+      pts.push(X(xs[i]).toFixed(1) + "," + Y(ys[i]).toFixed(1));
+    }
+    pts.push(X(xs[xs.length - 1]).toFixed(1) + "," + Y(ys[ys.length - 1]).toFixed(1));
+    o.push('<polyline points="' + pts.join(" ") + '" fill="none" stroke="#555" stroke-width="0.8"/>');
+  }
+  o.push('<rect x="' + L + '" y="' + T + '" width="' + (w - L - R) + '" height="' + (h - T - B) + '" fill="none" stroke="#b0b0b0"/>');
+  var rr = viewRange();
+  var vx0 = X(rr.x0), vx1 = X(rr.x1);
+  o.push('<rect x="' + vx0.toFixed(1) + '" y="' + T + '" width="' + Math.max(1, vx1 - vx0).toFixed(1) + '" height="' + (h - T - B) + '" fill="rgba(0,120,215,0.12)" stroke="#0078d7" stroke-width="1"/>');
+  // Cursors are thin lines so the navigator matches the main chart.
+  [["A", view.A, "#d00000"], ["B", view.B, "#0000d0"]].forEach(function (c) {
+    var x = X(Math.max(0, Math.min(maxM, c[1])));
+    o.push('<line x1="' + x.toFixed(1) + '" y1="' + T + '" x2="' + x.toFixed(1) + '" y2="' + (h - B) + '" stroke="' + c[2] + '" stroke-width="1"/>');
+  });
+  o.push('<text x="' + L + '" y="' + (h - 3) + '" font-size="9" fill="#666">0</text>');
+  o.push('<text x="' + (w - R) + '" y="' + (h - 3) + '" font-size="9" fill="#666" text-anchor="end">' + fmtDist(maxM) + '</text>');
+  svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+  svg.innerHTML = o.join("");
+}
+
+$("#nav").addEventListener("mousedown", function (e) {
+  if (!view) return;
+  var m = navPoint(e), rr = viewRange(), maxM = view.data.rangeM || 1;
+  var span = rr.x1 - rr.x0;
+  if (m < rr.x0 || m > rr.x1) {
+    var n0 = Math.max(0, Math.min(maxM - span, m - span / 2));
+    view.z0 = n0;
+    view.z1 = n0 + span;
+  }
+  view.navDrag = { m: m, x0: viewRange().x0, x1: viewRange().x1 };
+  $("#nav").classList.add("dragging");
+  renderChart();
+  e.preventDefault();
+});
+window.addEventListener("mousemove", function (e) {
+  if (!view || !view.navDrag) return;
+  var m = navPoint(e), maxM = view.data.rangeM || 1;
+  var span = view.navDrag.x1 - view.navDrag.x0;
+  var n0 = Math.max(0, Math.min(maxM - span, view.navDrag.x0 + (m - view.navDrag.m)));
+  view.z0 = n0;
+  view.z1 = n0 + span;
+  renderChart();
+});
+window.addEventListener("mouseup", function () {
+  if (!view || !view.navDrag) return;
+  view.navDrag = null;
+  $("#nav").classList.remove("dragging");
+});
+$("#nav").addEventListener("wheel", function (e) {
+  if (!view) return;
+  e.preventDefault();
+  var rr = viewRange(), maxM = view.data.rangeM || rr.x1;
+  var c = navPoint(e);
+  var factor = e.deltaY > 0 ? 1.25 : 0.8;
+  var n0 = Math.max(0, c - (c - rr.x0) * factor);
+  var n1 = Math.min(maxM, c + (rr.x1 - c) * factor);
+  if (n1 - n0 >= 0.5) { view.z0 = n0; view.z1 = n1; renderChart(); }
+}, { passive: false });
+$("#nav").addEventListener("dblclick", function () {
+  if (!view) return;
+  view.z0 = null; view.z1 = null; renderChart();
+});
 
 function lsaSlope() {
   var s = view.data.samples, xs = s.x, ys = s.y;
@@ -777,15 +896,15 @@ function updateReadout() {
   if (a == null || b == null) { $("#vReadout").textContent = ""; return; }
   var dist = Math.abs(view.B - view.A);
   var text =
-    "Курсоры: A: " + view.A.toFixed(2) + " м " + a.toFixed(3) + " дБ | " +
-    "B: " + view.B.toFixed(2) + " м " + b.toFixed(3) + " дБ | " +
-    "B-A: " + (view.B - view.A).toFixed(2) + " м " + (b - a).toFixed(3) + " дБ";
+    "Курсоры: A: " + fmtDist(view.A) + " " + a.toFixed(3) + " дБ | " +
+    "B: " + fmtDist(view.B) + " " + b.toFixed(3) + " дБ | " +
+    "B-A: " + fmtDist(view.B - view.A) + " " + (b - a).toFixed(3) + " дБ";
   if ($("#lsa").checked) {
     var slope = lsaSlope();
     text += " | LSA: " + (slope == null ? "—" : slope.toFixed(3) + " дБ/км");
   }
   $("#vReadout").textContent = text;
-  if ($("#vToolsHint")) $("#vToolsHint").textContent = "операции применяются к участку A…B (" + fmtKm(dist) + " км)";
+  if ($("#vToolsHint")) $("#vToolsHint").textContent = "операции применяются к участку A…B (" + fmtDist(dist) + ")";
 }
 
 function renderChart() {
@@ -797,6 +916,7 @@ function renderChart() {
   var svg = $("#chart");
   svg.setAttribute("viewBox", "0 0 " + w + " " + h);
   svg.innerHTML = chartSvg(viewRange());
+  renderNav();
   updateReadout();
 }
 
@@ -809,8 +929,8 @@ function renderParams(d) {
     ["Дата измерения", fmtDate(p.date, !!($("#repLocalTime") && $("#repLocalTime").checked))],
     ["Длина волны", p.wavelengthNm + " нм"],
     ["Импульс", p.pulseNs.join(" / ") + " нс"],
-    ["Длина окна данных", fmtKm(d.rangeM) + " км"],
-    ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtKm(d.fiberLengthM) + " км"],
+    ["Длина окна данных", fmtDist(d.rangeM)],
+    ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtDist(d.fiberLengthM)],
     ["Число точек", d.points],
     ["Разрешение", (d.resolutionM * 1000).toFixed(0) + " мм"],
     ["Показатель преломления", p.ior.toFixed(4)],
@@ -861,8 +981,10 @@ var selEvent = null;
 
 function fillEventForm(ev) {
   selEvent = ev ? ev.number : null;
+  var distLabel = $("#evDistLabel");
+  if (distLabel) distLabel.textContent = units() === "m" ? "Расстояние, м" : "Расстояние, км";
   if (ev) {
-    $("#evDist").value = fmtKm(ev.distanceM);
+    $("#evDist").value = distInput(ev.distanceM);
     $("#evLoss").value = ev.spliceLossDb == null ? "" : ev.spliceLossDb.toFixed(3);
     $("#evRefl").value = ev.reflectionLossDb == null ? "" : ev.reflectionLossDb.toFixed(1);
     $("#evSlope").value = ev.slopeDbPerKm == null ? "" : ev.slopeDbPerKm.toFixed(3);
@@ -878,7 +1000,7 @@ function fillEventForm(ev) {
 
 function eventPayload() {
   return {
-    distanceM: parseFloat(String($("#evDist").value).replace(",", ".")) * 1000,
+    distanceM: distInputToM($("#evDist").value),
     spliceLossDb: parseFloat(String($("#evLoss").value).replace(",", ".")) || 0,
     reflectionLossDb: parseFloat(String($("#evRefl").value).replace(",", ".")) || 0,
     slopeDbPerKm: parseFloat(String($("#evSlope").value).replace(",", ".")) || 0,
@@ -984,6 +1106,8 @@ function refreshThresholds() {
 function renderEvents(d) {
   var tb = $("#vEvents");
   tb.textContent = "";
+  var distHeadEl = $("#evDistHead");
+  if (distHeadEl) distHeadEl.textContent = distHead();
   var note = $("#vEventsNote");
   if (d.params.summaryStale) {
     note.textContent = d.params.summaryNotice;
@@ -1004,7 +1128,7 @@ function renderEvents(d) {
     var cells = [
       eventIcon(ev) + " " + ev.type,
       ev.number,
-      (ev.distanceM).toFixed(2),
+      fmtNum(ev.distanceM),
       ev.spliceLossDb == null ? "—" : ev.spliceLossDb.toFixed(3),
       ev.reflectionLossDb == null ? "—" : ev.reflectionLossDb.toFixed(3),
       ev.slopeDbPerKm == null ? "—" : ev.slopeDbPerKm.toFixed(3),
@@ -1055,6 +1179,7 @@ function reportOptions() {
     operator: repChecked("repOperator", false),
     cursors: repChecked("repCursors", false),
     localTime: repChecked("repLocalTime", true),
+    units: units(),
     headerText: $("#repHeader") ? $("#repHeader").value.trim() : "",
     extraInfo: $("#repExtra") ? $("#repExtra").value.trim() : "",
     footerText: $("#repFooter") ? $("#repFooter").value.trim() : "",
@@ -1115,13 +1240,13 @@ async function openTrace(path) {
     view = { path: path, data: d, A: 0, B: d.rangeM, drag: null, z0: null, z1: null };
     $("#viewerCard").hidden = false;
     $("#vName").textContent = d.name;
-    $("#vMeta").textContent = "v" + d.format + " · " + fmtKm(d.rangeM) + " км · точек " + d.points +
+    $("#vMeta").textContent = "v" + d.format + " · " + fmtDist(d.rangeM) + " · точек " + d.points +
       " · событий " + d.events.length +
       (d.params.checksumState ? " · " + crcText(d.params) : "");
     renderParams(d);
     renderEvents(d);
     fillEdit(d);
-    $("#evDist").value = fmtKm(0);
+    $("#evDist").value = distInput(0);
     $("#evLoss").value = "0";
     $("#evRefl").value = "0";
     $("#evSlope").value = "0";
@@ -1218,6 +1343,7 @@ $("#chart").addEventListener("dblclick", function () {
 
 $("#vClose").addEventListener("click", function () {
   $("#viewerCard").hidden = true;
+  $("#navWrap").hidden = true;
   view = null;
 });
 $("#vReveal").addEventListener("click", async function () {
@@ -1225,6 +1351,7 @@ $("#vReveal").addEventListener("click", async function () {
   try { await api("/api/reveal", { file: view.path }); } catch (e) { log(e.message, "err"); }
 });
 $("#vPrint").addEventListener("click", function () { printReport(); });
+$("#vPng").addEventListener("click", function () { saveChartPng(); });
 $("#vSave").addEventListener("click", async function () {
   if (!view) return;
   var body = {
@@ -1262,7 +1389,7 @@ $("#vCrop").addEventListener("click", async function () {
   busy(true);
   try {
     var j = await api("/api/crop", { file: view.path, aM: view.A, bM: view.B, outDir: $("#tOutDir").value.trim() });
-    log("Обрезано: " + j.out + " · " + fmtKm(j.rangeM) + " км · событий " + j.events, "ok");
+    log("Обрезано: " + j.out + " · " + fmtDist(j.rangeM) + " · событий " + j.events, "ok");
     logCrcRecalculated(j);
     await openTrace(j.out);
   } catch (e) {
@@ -1300,6 +1427,7 @@ $("#evUpdate").addEventListener("click", function () { applyEvent("update"); });
 $("#evDelete").addEventListener("click", function () { applyEvent("delete"); });
 
 function renderBiDir(j) {
+  lastBidir = j;
   var tb = $("#biRows");
   tb.textContent = "";
   var matched = 0;
@@ -1308,7 +1436,7 @@ function renderBiDir(j) {
     if (p.backwardLossDb != null) matched++;
     var refl = p.forwardReflectionDb.toFixed(1) + " / " +
       (p.backwardReflectionDb == null ? "—" : p.backwardReflectionDb.toFixed(1));
-    [p.number, fmtKm(p.distanceM), p.forwardLossDb.toFixed(3),
+    [p.number, fmtNum(p.distanceM), p.forwardLossDb.toFixed(3),
       p.backwardLossDb == null ? "—" : p.backwardLossDb.toFixed(3),
       p.averageLossDb == null ? "—" : p.averageLossDb.toFixed(3),
       refl, p.comment || ""].forEach(function (v, i) {
@@ -1430,8 +1558,8 @@ function buildPrintSection(d, withCursors, report) {
       [report.localTime ? "Дата измерения" : "Дата измерения (UTC)", fmtDate(p.date, report.localTime)],
       ["Длина волны", p.wavelengthNm + " нм"],
       ["Импульс", p.pulseNs.join(" / ") + " нс"],
-      ["Длина окна данных", fmtKm(d.rangeM) + " км"],
-      ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtKm(d.fiberLengthM) + " км"],
+      ["Длина окна данных", fmtDist(d.rangeM)],
+      ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtDist(d.fiberLengthM)],
       ["Точек", String(d.points)],
       ["Разрешение", (d.resolutionM * 1000).toFixed(0) + " мм"],
       ["Показатель преломления", p.ior.toFixed(4)],
@@ -1453,7 +1581,7 @@ function buildPrintSection(d, withCursors, report) {
     params.push(["Порог отражения", printLimits.reflection == null ? "—" : printLimits.reflection.toFixed(1) + " дБ"]);
   }
   if (report.cursors) {
-    params.push(["Курсор A", fmtKm(0) + " км"], ["Курсор B", fmtKm(d.rangeM) + " км"]);
+    params.push(["Курсор A", fmtDist(0)], ["Курсор B", fmtDist(d.rangeM)]);
   }
   var t = document.createElement("table");
   for (var i = 0; i < params.length; i += 2) {
@@ -1490,7 +1618,7 @@ function buildPrintSection(d, withCursors, report) {
   wrap.appendChild(h2e);
   var et = document.createElement("table");
   var eventHead = document.createElement("tr");
-  ["№", "Расстояние, км", "Тип", "Потери, дБ", "Отражение, дБ", "Затухание, дБ/км", "Комментарий"].forEach(function (label) {
+  ["№", units() === "m" ? "Расстояние, м" : "Расстояние, км", "Тип", "Потери, дБ", "Отражение, дБ", "Затухание, дБ/км", "Комментарий"].forEach(function (label) {
     var th = document.createElement("th");
     th.textContent = label;
     eventHead.appendChild(th);
@@ -1503,7 +1631,7 @@ function buildPrintSection(d, withCursors, report) {
       tr.className = "over";
       tr.title = "превышение порога: " + reasons.join(", ");
     }
-    [ev.number, fmtKm(ev.distanceM), ev.type, dbText(ev.spliceLossDb, 3), dbText(ev.reflectionLossDb, 1), dbText(ev.slopeDbPerKm, 3), ev.comment || ""].forEach(function (v) {
+    [ev.number, fmtNum(ev.distanceM), ev.type, dbText(ev.spliceLossDb, 3), dbText(ev.reflectionLossDb, 1), dbText(ev.slopeDbPerKm, 3), ev.comment || ""].forEach(function (v) {
       var td = document.createElement("td");
       td.textContent = v;
       tr.appendChild(td);
@@ -1723,8 +1851,8 @@ async function doTransform() {
 }
 
 function spanCondition(numberId, distanceId) {
-  var km = parseFloat(String($(distanceId).value).replace(",", "."));
-  if (isFinite(km) && km >= 0) return { distanceM: km * 1000, toleranceM: 10 };
+  var v = parseFloat(String($(distanceId).value).replace(",", "."));
+  if (isFinite(v) && v >= 0) return { distanceM: units() === "m" ? v : v * 1000, toleranceM: 10 };
   return Number($(numberId).value) || 1;
 }
 
@@ -1932,6 +2060,70 @@ function zoomReset() {
   view.z0 = null; view.z1 = null; renderChart();
 }
 
+var lastBidir = null;
+
+// Unit switch: redraw everything that shows a distance. The stored trace data
+// and the API stay in metres/kilometres.
+function refreshUnits() {
+  var label = units() === "m" ? "или м" : "или км";
+  ["spanDistAUnit", "spanDistBUnit"].forEach(function (id) {
+    var el = $("#" + id);
+    if (el) el.textContent = label;
+  });
+  var distLabel = $("#evDistLabel");
+  if (distLabel) distLabel.textContent = units() === "m" ? "Расстояние, м" : "Расстояние, км";
+  var biHead = $("#biDistHead");
+  if (biHead) biHead.textContent = units() === "m" ? "Дистанция, м" : "Дистанция, км";
+  if (view) {
+    renderParams(view.data);
+    renderEvents(view.data);
+    if (lastBidir && !$("#biDirBox").hidden) renderBiDir(lastBidir);
+    renderChart();
+  }
+}
+
+async function saveChartPng() {
+  if (!view) return;
+  var svg = $("#chart");
+  var clone = svg.cloneNode(true);
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("width", String(CH.w));
+  clone.setAttribute("height", String(CH.h));
+  var xml = new XMLSerializer().serializeToString(clone);
+  // A data URL loads everywhere, while blob URLs are blocked by the page CSP
+  // in Electron and in some Chromium builds.
+  var url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+  try {
+    var img = await new Promise(function (resolve, reject) {
+      var im = new Image();
+      im.onload = function () { resolve(im); };
+      im.onerror = function () { reject(new Error("SVG")); };
+      im.src = url;
+    });
+    var scale = 2;
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.round(CH.w * scale);
+    canvas.height = Math.round(CH.h * scale);
+    var ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    var dataUrl = canvas.toDataURL("image/png");
+    var folder = view.path.replace(/[\\/][^\\/]+$/, "");
+    var base = String(view.data.name || "trace").replace(/\\.[^.]+$/, "");
+    var picked = await api("/api/browse", {
+      kind: "save",
+      title: "Куда сохранить скриншот",
+      default: folder + "\\\\" + base + ".png"
+    });
+    if (!picked.path) { log("Сохранение отменено", "warn"); return; }
+    var j = await api("/api/screenshot", { out: picked.path, dataUrl: dataUrl });
+    log("Скриншот графика: " + j.out, "ok");
+  } catch (e) {
+    log("Не удалось сохранить PNG: " + e.message, "err");
+  }
+}
+
 // Toolbar and menu commands.
 var COMMANDS = {
   browse: function () { $("#browseDir").click(); },
@@ -1961,6 +2153,7 @@ var COMMANDS = {
   bidir: function () { if (view) $("#vBiDir").click(); },
   crop: function () { if (view) $("#vCrop").click(); },
   smooth: function () { if (view) $("#vSmooth").click(); },
+  png: saveChartPng,
   visual: function () { if (view) $("#vVisual").click(); },
   about: function () {
     alert("OpenSTV __VERSION__\\nПросмотр, редактирование и пакетная обработка OTDR-трасс (SOR/Bellcore).\\n\\nФайлы SOR читаются напрямую.");
@@ -1979,8 +2172,7 @@ document.querySelectorAll("[data-cmd]").forEach(function (b) {
 
 $("#tbOpen").addEventListener("click", function () { $("#browseFiles").click(); });
 $("#tbSave").addEventListener("click", function () { if (view) { openDlg("dlgProps"); } });
-$("#tbPrint").addEventListener("click", function () { if (view) printReport(); });
-$("#tbTable").addEventListener("click", toggleFiles);
+$("#tbPrint").addEventListener("click", function () { if (view) printReport(); });$("#tbTable").addEventListener("click", toggleFiles);
 $("#tbZoomIn").addEventListener("click", function () { zoomBy(0.7); });
 $("#tbZoomOut").addEventListener("click", function () { zoomBy(1.4); });
 $("#tbZoom1").addEventListener("click", zoomReset);
@@ -2001,6 +2193,14 @@ $("#setGrid").addEventListener("change", function () {
 });
 $("#setEventMarks").addEventListener("change", function () {
   if (view) renderChart();
+  saveSettings();
+});
+$("#setNavigator").addEventListener("change", function () {
+  if (view) renderChart();
+  saveSettings();
+});
+$("#setUnits").addEventListener("change", function () {
+  refreshUnits();
   saveSettings();
 });
 $("#setEventLimits").addEventListener("change", function () {
@@ -2134,13 +2334,13 @@ function saveSettings() {
     ["dir", "outDir", "tOutDir", "protoOrg", "protoObject", "protoCable", "protoNorm",
       "protoKind", "protoOut", "xlsxOut", "csvOut", "spanOut",
       "gRange", "gPoints", "gWave", "gPulse", "gIor", "gSlope", "gCable",
-      "gFiber", "gOperator", "gName", "gOutDir", "spanA", "spanB",
+      "gFiber", "gOperator", "gName", "gOutDir", "spanA", "spanB", "setUnits",
       "thSplice1310", "thRefl1310", "thSplice1550", "thRefl1550", "thSpliceOther", "thReflOther",
       "repHeader", "repExtra", "repFooter", "repLogoPath"].forEach(function (id) {
       var el = $("#" + id);
       if (el) s[id] = el.value;
     });
-    ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setRecalcCrc", "lsa",
+    ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setNavigator", "setRecalcCrc", "lsa",
       "setEventLimits", "repFileName", "repWorkInfo", "repStartEnd", "repOperator", "repComment",
       "repThresholds", "repCursors", "repLocalTime"].forEach(function (id) {
       var el = $("#" + id);
@@ -2165,6 +2365,7 @@ function loadSettings() {
     applyRatio();
     $("#lsa").checked = !!s.lsa;
     $("#setLsa").checked = $("#lsa").checked;
+    refreshUnits();
   } catch (e) {}
 }
 loadSettings();
@@ -2277,6 +2478,7 @@ const PAGE_EN = [
   ["Папка не выбрана", "No folder selected"],
   ["Окно данных, км", "Data window, km"],
   ["Дистанция, м", "Distance, m"],
+  ["Дистанция, км", "Distance, km"],
   ["Затухание, дБ/км", "Attenuation, dB/km"],
   ["Отражение, дБ", "Reflection, dB"],
   ["Потери, дБ", "Loss, dB"],
@@ -2296,6 +2498,7 @@ const PAGE_EN = [
   ["Параметры измерения…", "Measurement settings…"],
   ["Параметры", "Parameters"],
   ["Расстояние, км", "Distance, km"],
+  ["Расстояние, м", "Distance, m"],
   ["Дата и время (UTC)", "Date and time (UTC)"],
   ["Дата измерения (UTC)", "Measurement date (UTC)"],
   ["Дата измерения", "Measurement date"],
@@ -2333,6 +2536,7 @@ const PAGE_EN = [
   ["CSV-файл", "CSV file"],
   ["Участок A→B (GPON)", "A→B span (GPON)"],
   ["или км", "or km"],
+  ["или м", "or m"],
   ["Отчёт по участку в Excel", "Excel span report"],
   ["Протокол ВОЛС (РД 45.156-2000)", "Fibre link protocol (RD 45.156-2000)"],
   ["ВОЛС-РД-4 — затухание волокон", "FOC-RD-4 — fibre attenuation"],
@@ -2506,7 +2710,19 @@ const PAGE_EN = [
   ["не подтв.", "not confirmed"],
   ["из", "of"],
   ["просмотр рефлектограммы", "reflectogram view"],
-  [">м</text>", ">m</text>"],
+  ["Скриншот графика", "Chart screenshot"],
+  ["Куда сохранить скриншот", "Where to save the screenshot"],
+  ["Сохранение отменено", "Saving cancelled"],
+  ["Скриншот графика: ", "Chart screenshot: "],
+  ["Не удалось сохранить PNG: ", "Could not save the PNG: "],
+  ["Сохранить график в PNG", "Save the chart as PNG"],
+  ["навигатор по трассе", "trace navigator"],
+  ["Единицы длины", "Length units"],
+  ["Километры", "Kilometres"],
+  ["Метры", "Metres"],
+  ["м", "m"],
+  ["км", "km"],
+  [">км</text>", ">km</text>"],
   [">дБ</text>", ">dB</text>"],
   [
     "OpenSTV __VERSION__\\nПросмотр, редактирование и пакетная обработка OTDR-трасс (SOR/Bellcore).\\n\\nФайлы SOR читаются напрямую.",

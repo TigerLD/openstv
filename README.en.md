@@ -13,6 +13,18 @@ contains none of its code, assets, texts or icons. The SOR format is implemented
 from the public Telcordia SR-4731 specification and files provided by the user.
 Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## What's new in 1.7.0 (in development)
+
+- Trace navigator: an overview strip of the whole reflectogram with a viewport
+  window now sits under the chart. Drag the window to pan, use the wheel to
+  zoom, double-click to reset; A/B cursors are shown on the strip. The old
+  mini-overview in the chart corner is gone.
+- Chart screenshot: the `PNG` button in the viewer header saves the current
+  view (zoom and units included) as a PNG at double resolution.
+- Length units: a "Kilometres / Metres" switch in settings changes the X axis,
+  the event table, parameters, the cursor readout and Excel/print reports.
+  SOR data and the edit fields stay in metres/kilometres.
+
 ## What's new in 1.6.0
 
 - SOR CRC: four instrument behaviours are recognized. In addition to
@@ -201,6 +213,14 @@ without an automated test, **[ ]** — not implemented.
   chart and included in Excel and printing — `tests/thresholds.test.mjs`
 - [x] Report settings for Excel and printing: which fields to include, a heading,
   additional information, a signature, a PNG/JPEG logo and local time —
+  `tests/report-options.test.mjs`
+- [x] Trace navigator: an overview strip under the chart with a draggable
+  viewport window, wheel zoom, double-click reset and A/B cursor marks
+  (interface checked manually)
+- [x] Chart screenshot to PNG: the `PNG` button saves the current view
+  (zoom and units included) at double resolution
+- [x] Length units: a "Kilometres / Metres" switch in settings changes the X
+  axis, event table, parameters, cursor readout and Excel/print reports —
   `tests/report-options.test.mjs`
 - [x] Editing the trace passport and events (add/edit/delete) with CRC
   recalculation — API tests `tests/api.test.mjs`, `tests/server.test.mjs`

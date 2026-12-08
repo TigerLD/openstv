@@ -1224,6 +1224,24 @@ async function handle(req, res, opts = {}) {
     return sendJson(res, 200, { dataUrl: `data:${mime};base64,${buf.toString("base64")}`, file });
   }
 
+  if (req.method === "POST" && url.pathname === "/api/screenshot") {
+    const body = await readJson(req, t);
+    const out = String(body.out ?? "").trim();
+    if (!out) return sendJson(res, 400, { error: t("api.noOutFile") });
+    if (!isAllowed(opts.allowed, dirname(resolve(out)))) return denyPath(res, t);
+    const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.dataUrl ?? ""));
+    if (!m) return sendJson(res, 400, { error: t("api.noPngData") });
+    const buf = Buffer.from(m[1], "base64");
+    if (buf.length > 16 * 1024 * 1024) return sendJson(res, 400, { error: t("api.pngTooLarge") });
+    try {
+      mkdirSync(dirname(resolve(out)), { recursive: true });
+      writeFileSync(resolve(out), buf);
+    } catch (e) {
+      return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
+    }
+    return sendJson(res, 200, { out: resolve(out), bytes: buf.length });
+  }
+
   if (req.method === "POST" && url.pathname === "/api/browse") {
     const body = await readJson(req, t);
     const kind = body.kind === "save" ? "save" : body.kind === "open" ? "open" : body.kind === "files" ? "files" : body.kind === "image" ? "image" : "dir";
@@ -1253,7 +1271,9 @@ async function handle(req, res, opts = {}) {
         ? t("api.filter.csv")
         : /\.html?$/i.test(initial)
           ? t("api.filter.html")
-          : t("api.filter.excel");
+          : /\.png$/i.test(initial)
+            ? t("api.filter.png")
+            : t("api.filter.excel");
       const picked = await pickSaveFile(opts.dialogs, title, initial, filter);
       if (picked) {
         allowPath(opts.allowed, picked);

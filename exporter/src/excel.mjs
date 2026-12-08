@@ -17,16 +17,22 @@ const HEADER_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFDDE
 const TITLE_FONT = { bold: true, size: 14 };
 const LABEL_FONT = { bold: true };
 
-function eventColumns(t) {
+function eventColumns(t, units) {
   return [
     { header: t("report.csv.number"), key: "number", width: 6 },
     { header: t("report.csv.type"), key: "type", width: 22 },
-    { header: t("report.csv.distanceKm"), key: "distance", width: 16 },
+    { header: t(units === "m" ? "report.csv.distanceM" : "report.csv.distanceKm"), key: "distance", width: 16 },
     { header: t("report.csv.lossDb"), key: "splice", width: 14 },
     { header: t("report.csv.reflectionDb"), key: "reflection", width: 16 },
     { header: t("report.csv.slope"), key: "slope", width: 18 },
     { header: t("report.csv.comment"), key: "comment", width: 32 },
   ];
+}
+
+// The report units are a display choice only: SOR stores metres. Kilometres
+// keep six decimals (millimetre precision), metres keep three.
+function distNumber(m, units) {
+  return units === "m" ? +Number(m).toFixed(3) : +(Number(m) / 1000).toFixed(6);
 }
 
 function fmtDate(d, local = false) {
@@ -49,6 +55,7 @@ function styleHeader(row) {
 
 function addInfo(ws, model, t, lang, thresholds, report) {
   const fl = fiberLoss(model);
+  const units = report.units;
   const limits = report.thresholds ? limitsForWavelength(model.wavelengthNm, thresholds) : null;
   const rows = [];
   if (report.fileName) rows.push([t("report.info.file"), model.file]);
@@ -56,8 +63,8 @@ function addInfo(ws, model, t, lang, thresholds, report) {
     rows.push(
       [t("report.info.dateTime"), fmtDate(model.date, report.localTime)],
       [t("report.info.wavelength"), model.wavelengthNm],
-      [t("report.info.fiberLength"), fl.lengthM == null ? "—" : +(fl.lengthM / 1000).toFixed(3)],
-      [t("report.info.window"), +(model.rangeM / 1000).toFixed(3)],
+      [t(units === "m" ? "report.info.fiberLengthM" : "report.info.fiberLength"), fl.lengthM == null ? "—" : distNumber(fl.lengthM, units)],
+      [t(units === "m" ? "report.info.windowM" : "report.info.window"), distNumber(model.rangeM, units)],
       [t("report.info.resolution"), +model.resolutionM.toFixed(3)],
       [t("report.info.points"), model.points],
       [t("report.info.pulse"), model.pulseNs.join(" / ")],
@@ -110,9 +117,9 @@ function addInfo(ws, model, t, lang, thresholds, report) {
   }
   if (report.cursors) {
     rows.push(
-      [t("report.info.cursorA"), 0],
-      [t("report.info.cursorB"), +(model.rangeM / 1000).toFixed(3)],
-      [t("report.info.cursorSpan"), +(model.rangeM / 1000).toFixed(3)],
+      [t(units === "m" ? "report.info.cursorAM" : "report.info.cursorA"), 0],
+      [t(units === "m" ? "report.info.cursorBM" : "report.info.cursorB"), distNumber(model.rangeM, units)],
+      [t(units === "m" ? "report.info.cursorSpanM" : "report.info.cursorSpan"), distNumber(model.rangeM, units)],
       [t("report.info.cursorLoss"), fl.mainDb == null ? "—" : +fl.mainDb.toFixed(3)],
     );
   }
@@ -128,7 +135,7 @@ function addInfo(ws, model, t, lang, thresholds, report) {
 
 function addEvents(ws, model, t, lang, thresholds, report) {
   const limits = report.thresholds ? limitsForWavelength(model.wavelengthNm, thresholds) : null;
-  const header = ws.addRow(eventColumns(t).map((c) => c.header));
+  const header = ws.addRow(eventColumns(t, report.units).map((c) => c.header));
   styleHeader(header);
   let exceeded = 0;
   for (const e of model.events) {
@@ -136,7 +143,7 @@ function addEvents(ws, model, t, lang, thresholds, report) {
     const row = ws.addRow([
       e.number,
       decodeEventType(e.typeRaw, lang),
-      +(e.distanceM / 1000).toFixed(6),
+      distNumber(e.distanceM, report.units),
       e.spliceLossDb == null ? DASH : +e.spliceLossDb.toFixed(3),
       e.reflectionLossDb == null ? DASH : +e.reflectionLossDb.toFixed(3),
       e.slopeDbPerKm == null ? DASH : +e.slopeDbPerKm.toFixed(3),
@@ -181,7 +188,7 @@ function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report) {
   ws.columns = [
     { width: 32 },
     { width: 42 },
-    ...eventColumns(t).slice(2).map((c) => ({ width: c.width })),
+    ...eventColumns(t, report.units).slice(2).map((c) => ({ width: c.width })),
   ];
   const logo = reportImage(report.logo);
   if (logo) {
@@ -224,12 +231,12 @@ function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report) {
 
   if (Array.isArray(model.trace) && model.trace.length > 1) {
     ws.addRow([]);
-    const cap = ws.addRow([t("report.caption")]);
+    const cap = ws.addRow([t(report.units === "m" ? "report.captionM" : "report.captionKm")]);
     cap.font = LABEL_FONT;
     const topRow = ws.rowCount;
     for (let i = 0; i < 17; i++) ws.addRow([]);
     const imageId = wb.addImage({
-      buffer: renderTracePng(model, { width: 900, height: 320 }),
+      buffer: renderTracePng(model, { width: 900, height: 320, units: report.units }),
       extension: "png",
     });
     ws.addImage(imageId, {
@@ -248,11 +255,12 @@ function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report) {
 
 // One row per event across every trace: useful for sorting and filtering
 // splices, connectors and reflective events on a whole cable.
-function addEventSummarySheet(wb, models, t, lang, localTime = false) {
+function addEventSummarySheet(wb, models, t, lang, localTime = false, units = "km") {
   const ws = wb.addWorksheet(t("report.sheet.events"));
   const header = ws.addRow([
     t("report.csv.file"), t("report.csv.date"), t("report.csv.cable"), t("report.csv.fiber"),
-    t("report.csv.number"), t("report.csv.type"), t("report.csv.distanceKm"),
+    t("report.csv.number"), t("report.csv.type"),
+    t(units === "m" ? "report.csv.distanceM" : "report.csv.distanceKm"),
     t("report.csv.lossDb"), t("report.csv.reflectionDb"), t("report.csv.slope"),
     t("report.csv.comment"),
   ]);
@@ -270,7 +278,7 @@ function addEventSummarySheet(wb, models, t, lang, localTime = false) {
         m.gen.fiberId,
         e.number,
         decodeEventType(e.typeRaw, lang),
-        +(e.distanceM / 1000).toFixed(6),
+        distNumber(e.distanceM, units),
         e.spliceLossDb == null ? DASH : +e.spliceLossDb.toFixed(3),
         e.reflectionLossDb == null ? DASH : +e.reflectionLossDb.toFixed(3),
         e.slopeDbPerKm == null ? DASH : +e.slopeDbPerKm.toFixed(3),
@@ -334,8 +342,8 @@ export async function buildWorkbook(models, { summary = true, lang = "ru", thres
         m.wavelengthNm,
         m.gen.cableId,
         m.gen.fiberId,
-        fl.lengthM == null ? "—" : +(fl.lengthM / 1000).toFixed(3),
-        +(m.rangeM / 1000).toFixed(3),
+        fl.lengthM == null ? "—" : distNumber(fl.lengthM, opts.units),
+        distNumber(m.rangeM, opts.units),
         m.pulseNs.join("/"),
         m.events.length,
         m.gen.operator,
@@ -347,7 +355,7 @@ export async function buildWorkbook(models, { summary = true, lang = "ru", thres
       row.eachCell((cell) => (cell.border = BORDER));
     }
     ws.views = [{ state: "frozen", ySplit: 1 }];
-    addEventSummarySheet(wb, models, t, lang, opts.localTime);
+    addEventSummarySheet(wb, models, t, lang, opts.localTime, opts.units);
   }
 
   const usedSheets = new Set([
@@ -388,8 +396,11 @@ export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, la
 
   const header = ws.addRow([
     t("report.span.header.file"), t("report.span.header.date"), t("report.span.header.wavelength"),
-    t("report.span.header.cable"), t("report.span.header.fiber"), t("report.span.header.aKm"),
-    t("report.span.header.bKm"), t("report.span.header.lengthKm"), t("report.span.header.lossDb"),
+    t("report.span.header.cable"), t("report.span.header.fiber"),
+    t(opts.units === "m" ? "report.span.header.aM" : "report.span.header.aKm"),
+    t(opts.units === "m" ? "report.span.header.bM" : "report.span.header.bKm"),
+    t(opts.units === "m" ? "report.span.header.lengthM" : "report.span.header.lengthKm"),
+    t("report.span.header.lossDb"),
     t("report.span.header.slope"),
   ]);
   styleHeader(header);
@@ -411,9 +422,9 @@ export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, la
       m.wavelengthNm,
       m.gen.cableId,
       m.gen.fiberId,
-      +(a.distanceM / 1000).toFixed(3),
-      +(b.distanceM / 1000).toFixed(3),
-      +lenKm.toFixed(3),
+      distNumber(a.distanceM, opts.units),
+      distNumber(b.distanceM, opts.units),
+      distNumber(b.distanceM - a.distanceM, opts.units),
       +loss.toFixed(3),
       +(loss / Math.max(lenKm, 1e-9)).toFixed(3),
     ]);

@@ -112,6 +112,23 @@ test("report option labels follow the report language", async () => {
   assert.doesNotMatch(values.join(" "), /[\u0400-\u04FF]/);
 });
 
+test("report units switch distances to metres in Excel", async () => {
+  const m = model();
+  assert.equal(normalizeReportOptions({ units: "m" }).units, "m");
+  assert.equal(normalizeReportOptions({ units: "ft" }).units, "km");
+  const wb = await buildWorkbook([m], {
+    summary: false,
+    report: normalizeReportOptions({ units: "m" }),
+  });
+  const values = cellTexts(wb.worksheets[0]);
+  assert.ok(values.includes("Дистанция, м"));
+  assert.ok(!values.includes("Дистанция, км"));
+  assert.ok(values.includes("Длина окна данных, м"));
+  assert.ok(values.includes("Длина волокна, м"));
+  const ev = m.events.find((e) => e.distanceM > 1) ?? m.events[0];
+  assert.ok(values.includes(String(+ev.distanceM.toFixed(3))));
+});
+
 test("a valid logo is embedded into the trace sheet", async () => {
   const m = model();
   const report = normalizeReportOptions({ logo: PNG_1X1 });

@@ -190,6 +190,7 @@ export function renderTracePng(model, opts = {}) {
 
   const { min, max } = niceRange(scaleWindow(model));
   const rangeM = model.rangeM || 1;
+  const units = opts.units === "m" ? "m" : "km";
   const X = (m) => pad.l + (m / rangeM) * plotW;
   const Y = (v) => pad.t + ((max - v) / (max - min)) * plotH;
 
@@ -197,8 +198,8 @@ export function renderTracePng(model, opts = {}) {
   for (let i = 0; i <= 5; i++) {
     const x = pad.l + (plotW * i) / 5;
     canvas.vline(x, pad.t, pad.t + plotH, GRID);
-    const meters = Math.round((rangeM * i) / 5);
-    const label = String(meters);
+    const metres = (rangeM * i) / 5;
+    const label = units === "m" ? String(Math.round(metres)) : (metres / 1000).toFixed(2);
     canvas.text(label, Math.min(x + 3, width - pad.r - label.length * 8), height - 20, 2);
   }
   for (let i = 0; i <= 4; i++) {
