@@ -1,6 +1,7 @@
 // Browser interface: markup, styles and client script in one template.
 // Served with a per-response CSP nonce; no template interpolation inside.
 import { normalizeLang } from "./i18n.mjs";
+import { CABLE_PRESETS, OTDR_PRESETS } from "./registries.mjs";
 
 const PAGE_RU = `<!doctype html>
 <html lang="ru">
@@ -182,6 +183,7 @@ const PAGE_RU = `<!doctype html>
   <div class="menu" data-menu><button>Сервис</button><div class="pop">
     <button data-cmd="batch">Пакетное преобразование…</button>
     <button data-cmd="measure">Параметры измерения…</button>
+    <button data-cmd="registries">Реестры OTDR и кабелей…</button>
     <button data-cmd="props">Свойства трассы и события…</button>
     <div class="sep"></div>
     <button data-cmd="bidir">Двунаправленный режим</button>
@@ -352,6 +354,8 @@ const PAGE_RU = `<!doctype html>
         <div><label class="fl">Сдвиг даты, суток</label><input id="shiftDays" placeholder="1 или -1"></div>
         <div><label class="fl">Волокна с номера</label><input id="fiberStart" placeholder="1"></div>
         <div><label class="fl">Кабель</label><input id="cable" placeholder="BN1"></div>
+        <div><label class="fl">Прибор из реестра</label><select id="batchOtdrPick"></select></div>
+        <div><label class="fl">Кабель из реестра</label><select id="batchCablePick"></select></div>
         <div><label class="fl">Оператор</label><input id="operator"></div>
         <div><label class="fl">Показатель преломления</label><input id="ior" placeholder="1.4680"></div>
         <div><label class="fl">Начало (A)</label><input id="locationA"></div>
@@ -406,6 +410,8 @@ const PAGE_RU = `<!doctype html>
         <option value="pte-8">ВОЛС-ПТЭ-8 — приёмка участка</option>
       </select>
       <div class="row" style="margin-top:4px"><input id="protoOrg" placeholder="Организация"><input id="protoObject" placeholder="Объект / участок"></div>
+      <label class="fl">Кабель из реестра</label>
+      <div class="row"><select id="protoCablePick"></select><select id="protoWave" title="Длина волны для нормы"><option value="1310">1310 нм</option><option value="1550" selected>1550 нм</option></select></div>
       <div class="row" style="margin-top:4px"><input id="protoCable" placeholder="Кабель"><input id="protoNorm" placeholder="задать по норме" style="width:150px"><span class="hint">дБ/км</span></div>
       <div class="row" style="margin-top:4px"><select id="protoEndLoss" style="width:100%">
         <option value="">потери конечного события: не задано</option>
@@ -461,6 +467,8 @@ const PAGE_RU = `<!doctype html>
         <div><label class="fl">Импульс, нс</label><input id="gPulse" value="10"></div>
         <div><label class="fl">Показатель преломления</label><input id="gIor" value="1.4680"></div>
         <div><label class="fl">Затухание, дБ/км</label><input id="gSlope" value="0.35"></div>
+        <div><label class="fl">Прибор из реестра</label><select id="gOtdrPick"></select></div>
+        <div><label class="fl">Кабель из реестра</label><select id="gCablePick"></select></div>
         <div><label class="fl">Кабель</label><input id="gCable" value="TEST"></div>
         <div><label class="fl">Волокно</label><input id="gFiber" value="1"></div>
         <div><label class="fl">Оператор</label><input id="gOperator"></div>
@@ -520,9 +528,55 @@ const PAGE_RU = `<!doctype html>
   </div>
 </div>
 
+<div class="overlay" id="dlgRegistries" hidden>
+  <div class="dialog">
+    <div class="dlgtitle"><span>Реестры OTDR и кабелей</span><button data-close="dlgRegistries">✕</button></div>
+    <div class="dlgbody">
+      <h3>Реестр OTDR</h3>
+      <div class="grid2">
+        <div><label class="fl">Производитель</label><input id="regOtdrMaker" placeholder="EXFO"></div>
+        <div><label class="fl">Модель</label><input id="regOtdrModel" placeholder="FTB-200"></div>
+        <div><label class="fl">Длина волны, нм</label><input id="regOtdrWave" type="number" min="800" max="1700" value="1550"></div>
+        <div><label class="fl">Показатель преломления</label><input id="regOtdrIor" type="number" step="0.0001" min="1" max="2" value="1.4682"></div>
+      </div>
+      <div class="row" style="margin-top:6px"><button class="primary" id="regOtdrAdd">Добавить прибор</button></div>
+      <div class="evtable" style="max-height:150px">
+        <table><thead><tr>
+          <th>Производитель</th><th>Модель</th><th class="r">Длина волны, нм</th><th class="r">Показатель преломления</th><th>Источник</th><th></th>
+        </tr></thead><tbody id="regOtdrRows"></tbody></table>
+      </div>
+      <h3 style="margin-top:12px">Реестр кабелей</h3>
+      <div class="grid2">
+        <div><label class="fl">Марка</label><input id="regCableBrand" placeholder="Generic G.652D"></div>
+        <div><label class="fl">Производитель</label><input id="regCableMaker"></div>
+        <div><label class="fl">Тип волокна</label><input id="regCableFiber" placeholder="G.652D"></div>
+        <div><label class="fl">Затухание 1310, дБ/км</label><input id="regCable1310" type="number" step="0.001" min="0" max="10" value="0.35"></div>
+        <div><label class="fl">Затухание 1550, дБ/км</label><input id="regCable1550" type="number" step="0.001" min="0" max="10" value="0.21"></div>
+        <div><label class="fl">Показатель преломления</label><input id="regCableIor" type="number" step="0.0001" min="1" max="2" value="1.4682"></div>
+      </div>
+      <div class="row" style="margin-top:6px"><button class="primary" id="regCableAdd">Добавить кабель</button></div>
+      <div class="evtable" style="max-height:150px">
+        <table><thead><tr>
+          <th>Марка</th><th>Производитель</th><th>Тип волокна</th><th class="r">1310, дБ/км</th><th class="r">1550, дБ/км</th><th class="r">Показатель преломления</th><th>Источник</th><th></th>
+        </tr></thead><tbody id="regCableRows"></tbody></table>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="regExport">Экспорт JSON…</button>
+        <button id="regImport">Импорт JSON…</button>
+        <button id="regClear">Удалить мои записи</button>
+        <input type="file" id="regImportFile" accept="application/json,.json" hidden>
+      </div>
+      <div class="hint">Встроенные записи изменить нельзя. Свои записи хранятся в профиле приложения и не попадают в файлы трасс.</div>
+    </div>
+    <div class="dlgfoot"><button data-close="dlgRegistries">Закрыть</button></div>
+  </div>
+</div>
+
 <div id="printArea"></div>
 <div id="dropHint" hidden><div>Отпустите файлы или папку с трассами</div></div>
 <script nonce="__NONCE__">
+var OTDR_PRESETS = ${JSON.stringify(OTDR_PRESETS)};
+var CABLE_PRESETS = ${JSON.stringify(CABLE_PRESETS)};
 var rows = [], selected = new Set();
 var TOKEN = new URLSearchParams(location.search).get("token") || "";
 function $(s) { return document.querySelector(s); }
@@ -2150,6 +2204,7 @@ var COMMANDS = {
   protocol: function () { openDlg("dlgReports"); },
   batch: function () { openDlg("dlgBatch"); },
   measure: function () { openDlg("dlgBatch"); },
+  registries: function () { renderRegistries(); openDlg("dlgRegistries"); },
   bidir: function () { if (view) $("#vBiDir").click(); },
   crop: function () { if (view) $("#vCrop").click(); },
   smooth: function () { if (view) $("#vSmooth").click(); },
@@ -2159,7 +2214,7 @@ var COMMANDS = {
     alert("OpenSTV __VERSION__\\nПросмотр, редактирование и пакетная обработка OTDR-трасс (SOR/Bellcore).\\n\\nФайлы SOR читаются напрямую.");
   },
   gaps: function () {
-    alert("Просмотр рефлектограмм, курсоры A/B, зум, события.\\nПравка паспорта и событий, обрезка, шумоподавление, правка графика.\\nExcel/CSV, печать и PDF, протоколы ВОЛС, отчёт по участку A→B.\\nСоздание новых трасс, двунаправленный режим, пакетные преобразования.");
+    alert("Просмотр рефлектограмм, курсоры A/B, зум, события.\\nПравка паспорта и событий, обрезка, шумоподавление, правка графика.\\nExcel/CSV, печать и PDF, протоколы ВОЛС, отчёт по участку A→B.\\nСоздание новых трасс, двунаправленный режим, пакетные преобразования.\\nРеестры OTDR и кабелей.");
   }
 };
 document.querySelectorAll("[data-cmd]").forEach(function (b) {
@@ -2323,6 +2378,291 @@ document.querySelectorAll("[data-pick]").forEach(function (b) {
     pick(isOut ? "dir" : "save", id, isOut ? "Папка результата" : "Куда сохранить", $("#" + id).value);
   });
 });
+// ---- registries of OTDR instruments and cables ----
+// Presets come from exporter/src/registries.mjs (inlined above); user rows are
+// kept in the application profile. The cleaning rules mirror that module.
+var REG_KEY = "openstv.registries.v1";
+function regText(v, max) { return String(v == null ? "" : v).trim().slice(0, max || 80); }
+function regNum(v, min, max) {
+  var n = Number(String(v == null ? "" : v).replace(",", "."));
+  return isFinite(n) && n >= min && n <= max ? n : null;
+}
+function regRound(v, d) { var f = Math.pow(10, d); return Math.round(v * f) / f; }
+function regNormalize(kind, raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (kind === "otdr") {
+    var maker = regText(raw.maker), model = regText(raw.model);
+    var wave = regNum(raw.wavelengthNm, 800, 1700), ior = regNum(raw.ior, 1, 2);
+    if (!maker || !model || wave === null || ior === null) return null;
+    return { id: regText(raw.id, 120), maker: maker, model: model, wavelengthNm: Math.round(wave), ior: regRound(ior, 4), builtin: raw.builtin === true };
+  }
+  var brand = regText(raw.brand), cmaker = regText(raw.maker), fiber = regText(raw.fiberType);
+  var a1310 = regNum(raw.att1310, 0, 10), a1550 = regNum(raw.att1550, 0, 10), cior = regNum(raw.ior, 1, 2);
+  if ((!brand && !fiber) || a1310 === null || a1550 === null || cior === null) return null;
+  return { id: regText(raw.id, 120), brand: brand, maker: cmaker, fiberType: fiber, att1310: regRound(a1310, 3), att1550: regRound(a1550, 3), ior: regRound(cior, 4), builtin: raw.builtin === true };
+}
+function regNormalizeAll(raw) {
+  var src = raw && typeof raw === "object" ? raw : {};
+  var out = { otdr: [], cables: [] };
+  var seen = {};
+  (Array.isArray(src.otdr) ? src.otdr : []).forEach(function (item) {
+    var e = regNormalize("otdr", item);
+    if (!e || e.builtin) return;
+    var key = ("o|" + e.maker + "|" + e.model + "|" + e.wavelengthNm + "|" + e.ior).toLowerCase();
+    if (seen[key]) return;
+    seen[key] = 1;
+    e.id = "user:otdr:" + (out.otdr.length + 1);
+    out.otdr.push(e);
+  });
+  (Array.isArray(src.cables) ? src.cables : []).forEach(function (item) {
+    var e = regNormalize("cables", item);
+    if (!e || e.builtin) return;
+    var key = ("c|" + e.brand + "|" + e.maker + "|" + e.fiberType + "|" + e.att1310 + "|" + e.att1550 + "|" + e.ior).toLowerCase();
+    if (seen[key]) return;
+    seen[key] = 1;
+    e.id = "user:cable:" + (out.cables.length + 1);
+    out.cables.push(e);
+  });
+  return out;
+}
+function loadRegistries() {
+  try {
+    var raw = localStorage.getItem(REG_KEY);
+    return raw ? regNormalizeAll(JSON.parse(raw)) : { otdr: [], cables: [] };
+  } catch (e) {
+    return { otdr: [], cables: [] };
+  }
+}
+var registryCustom = loadRegistries();
+function saveRegistries() {
+  try { localStorage.setItem(REG_KEY, JSON.stringify(registryCustom)); } catch (e) {}
+}
+function mergedRegistries() {
+  return { otdr: OTDR_PRESETS.concat(registryCustom.otdr), cables: CABLE_PRESETS.concat(registryCustom.cables) };
+}
+function registryById(kind, id) {
+  if (!id) return null;
+  var all = mergedRegistries();
+  var list = kind === "otdr" ? all.otdr : all.cables;
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+function registryLabel(kind, e) {
+  if (kind === "otdr") return e.maker + " " + e.model + " · " + e.wavelengthNm + " нм";
+  return (e.brand || e.fiberType) + (e.fiberType && e.brand ? " · " + e.fiberType : "");
+}
+function regCell(tr, text, cls) {
+  var td = document.createElement("td");
+  if (cls) td.className = cls;
+  td.textContent = text;
+  tr.appendChild(td);
+  return td;
+}
+function renderRegistryTable(kind, tbody, entries) {
+  tbody.innerHTML = "";
+  entries.forEach(function (e) {
+    var tr = document.createElement("tr");
+    if (kind === "otdr") {
+      regCell(tr, e.maker);
+      regCell(tr, e.model);
+      regCell(tr, String(e.wavelengthNm), "r");
+      regCell(tr, e.ior.toFixed(4), "r");
+    } else {
+      regCell(tr, e.brand || "—");
+      regCell(tr, e.maker || "—");
+      regCell(tr, e.fiberType || "—");
+      regCell(tr, e.att1310.toFixed(3), "r");
+      regCell(tr, e.att1550.toFixed(3), "r");
+      regCell(tr, e.ior.toFixed(4), "r");
+    }
+    regCell(tr, e.builtin ? "Встроенная" : "Моя");
+    var td = document.createElement("td");
+    td.className = "c";
+    var b = document.createElement("button");
+    b.textContent = "✕";
+    b.title = "Удалить запись";
+    b.disabled = !!e.builtin;
+    b.addEventListener("click", function () {
+      registryCustom[kind] = registryCustom[kind].filter(function (x) { return x.id !== e.id; });
+      registryCustom = regNormalizeAll(registryCustom);
+      saveRegistries();
+      renderRegistries();
+      log("Запись реестра удалена", "ok");
+    });
+    td.appendChild(b);
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  });
+  if (!entries.length) {
+    var empty = document.createElement("tr");
+    var cellEl = document.createElement("td");
+    cellEl.colSpan = kind === "otdr" ? 6 : 8;
+    cellEl.className = "muted";
+    cellEl.textContent = "Нет записей";
+    empty.appendChild(cellEl);
+    tbody.appendChild(empty);
+  }
+}
+function fillRegistrySelect(sel, kind, emptyLabel) {
+  if (!sel) return;
+  var prev = sel.value;
+  var entries = kind === "otdr" ? mergedRegistries().otdr : mergedRegistries().cables;
+  sel.innerHTML = "";
+  var empty = document.createElement("option");
+  empty.value = "";
+  empty.textContent = emptyLabel;
+  sel.appendChild(empty);
+  entries.forEach(function (e) {
+    var op = document.createElement("option");
+    op.value = e.id;
+    op.textContent = registryLabel(kind, e);
+    sel.appendChild(op);
+  });
+  if (prev && entries.some(function (e) { return e.id === prev; })) sel.value = prev;
+}
+function fillRegistryPickers() {
+  fillRegistrySelect($("#gOtdrPick"), "otdr", "— вручную —");
+  fillRegistrySelect($("#gCablePick"), "cables", "— вручную —");
+  fillRegistrySelect($("#batchOtdrPick"), "otdr", "— не менять —");
+  fillRegistrySelect($("#batchCablePick"), "cables", "— не менять —");
+  fillRegistrySelect($("#protoCablePick"), "cables", "— вручную —");
+}
+function renderRegistries() {
+  var all = mergedRegistries();
+  renderRegistryTable("otdr", $("#regOtdrRows"), all.otdr);
+  renderRegistryTable("cables", $("#regCableRows"), all.cables);
+  fillRegistryPickers();
+}
+$("#regOtdrAdd").addEventListener("click", function () {
+  var entry = regNormalize("otdr", {
+    maker: $("#regOtdrMaker").value,
+    model: $("#regOtdrModel").value,
+    wavelengthNm: $("#regOtdrWave").value,
+    ior: $("#regOtdrIor").value
+  });
+  if (!entry) { log("Заполните производителя, модель, длину волны и IOR", "err"); return; }
+  var duplicate = registryCustom.otdr.some(function (e) {
+    return e.maker.toLowerCase() === entry.maker.toLowerCase() && e.model.toLowerCase() === entry.model.toLowerCase() &&
+      e.wavelengthNm === entry.wavelengthNm && e.ior === entry.ior;
+  });
+  if (duplicate) { log("Такая запись уже есть", "warn"); return; }
+  registryCustom.otdr.push(entry);
+  registryCustom = regNormalizeAll(registryCustom);
+  saveRegistries();
+  renderRegistries();
+  log("Прибор добавлен в реестр", "ok");
+});
+$("#regCableAdd").addEventListener("click", function () {
+  var entry = regNormalize("cables", {
+    brand: $("#regCableBrand").value,
+    maker: $("#regCableMaker").value,
+    fiberType: $("#regCableFiber").value,
+    att1310: $("#regCable1310").value,
+    att1550: $("#regCable1550").value,
+    ior: $("#regCableIor").value
+  });
+  if (!entry) { log("Заполните марку или тип волокна, затухание и IOR", "err"); return; }
+  var duplicate = registryCustom.cables.some(function (e) {
+    return e.brand.toLowerCase() === entry.brand.toLowerCase() && e.maker.toLowerCase() === entry.maker.toLowerCase() &&
+      e.fiberType.toLowerCase() === entry.fiberType.toLowerCase() && e.att1310 === entry.att1310 &&
+      e.att1550 === entry.att1550 && e.ior === entry.ior;
+  });
+  if (duplicate) { log("Такая запись уже есть", "warn"); return; }
+  registryCustom.cables.push(entry);
+  registryCustom = regNormalizeAll(registryCustom);
+  saveRegistries();
+  renderRegistries();
+  log("Кабель добавлен в реестр", "ok");
+});
+$("#regExport").addEventListener("click", async function () {
+  var data = { version: 1, otdr: [], cables: [] };
+  registryCustom.otdr.forEach(function (e) {
+    data.otdr.push({ maker: e.maker, model: e.model, wavelengthNm: e.wavelengthNm, ior: e.ior });
+  });
+  registryCustom.cables.forEach(function (e) {
+    data.cables.push({ brand: e.brand, maker: e.maker, fiberType: e.fiberType, att1310: e.att1310, att1550: e.att1550, ior: e.ior });
+  });
+  try {
+    var folder = view ? view.path.replace(/[\\/][^\\/]+$/, "") : $("#dir").value.trim();
+    var def = (folder ? folder + "\\\\" : "") + "openstv-registries.json";
+    var picked = await api("/api/browse", { kind: "save", title: "Куда сохранить реестры", default: def });
+    if (!picked.path) { log("Экспорт отменён", "warn"); return; }
+    var j = await api("/api/registries", { out: picked.path, json: JSON.stringify(data) });
+    log("Реестры сохранены: " + j.out, "ok");
+  } catch (e) {
+    log("Не удалось сохранить реестры: " + e.message, "err");
+  }
+});
+$("#regImport").addEventListener("click", function () { $("#regImportFile").click(); });
+$("#regImportFile").addEventListener("change", function () {
+  var file = this.files && this.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    try {
+      var data = JSON.parse(String(reader.result || ""));
+      if (Array.isArray(data)) data = { otdr: data, cables: [] };
+      var incoming = regNormalizeAll(data);
+      registryCustom = regNormalizeAll({
+        otdr: registryCustom.otdr.concat(incoming.otdr),
+        cables: registryCustom.cables.concat(incoming.cables)
+      });
+      saveRegistries();
+      renderRegistries();
+      log("Импортировано записей: " + (incoming.otdr.length + incoming.cables.length), "ok");
+    } catch (e) {
+      log("Не удалось прочитать JSON: " + e.message, "err");
+    }
+  };
+  reader.readAsText(file, "utf-8");
+  this.value = "";
+});
+$("#regClear").addEventListener("click", function () {
+  if (!registryCustom.otdr.length && !registryCustom.cables.length) { log("Своих записей нет", "warn"); return; }
+  if (!confirm("Удалить все свои записи из реестров?")) return;
+  registryCustom = { otdr: [], cables: [] };
+  saveRegistries();
+  renderRegistries();
+  log("Свои записи удалены", "ok");
+});
+$("#gOtdrPick").addEventListener("change", function () {
+  var e = registryById("otdr", this.value);
+  if (!e) return;
+  $("#gWave").value = e.wavelengthNm;
+  $("#gIor").value = e.ior.toFixed(4);
+});
+function applyCablePick(select, brandInput, slopeInput) {
+  var c = registryById("cables", select.value);
+  if (!c) return;
+  if (brandInput) brandInput.value = c.brand || c.fiberType;
+  if (slopeInput) {
+    var wave = parseInt($("#gWave").value, 10) || 1310;
+    slopeInput.value = (wave === 1310 ? c.att1310 : c.att1550).toFixed(3);
+  }
+}
+$("#gCablePick").addEventListener("change", function () {
+  applyCablePick(this, $("#gCable"), $("#gSlope"));
+});
+$("#batchOtdrPick").addEventListener("change", function () {
+  var e = registryById("otdr", this.value);
+  if (e) $("#ior").value = e.ior.toFixed(4);
+});
+$("#batchCablePick").addEventListener("change", function () {
+  var c = registryById("cables", this.value);
+  if (c) $("#cable").value = c.brand || c.fiberType;
+});
+function applyProtoCable() {
+  var c = registryById("cables", $("#protoCablePick").value);
+  if (!c) return;
+  $("#protoCable").value = c.brand || c.fiberType;
+  var wave = parseInt($("#protoWave").value, 10) || 1550;
+  $("#protoNorm").value = (wave === 1310 ? c.att1310 : c.att1550).toFixed(2);
+}
+$("#protoCablePick").addEventListener("change", applyProtoCable);
+$("#protoWave").addEventListener("change", function () {
+  if ($("#protoCablePick").value) applyProtoCable();
+});
+
 log("Готово к работе. Выберите папку и нажмите «Сканировать».");
 
 // Persist the working folders and form values between runs (browser profile of
@@ -2369,6 +2709,7 @@ function loadSettings() {
   } catch (e) {}
 }
 loadSettings();
+renderRegistries();
 ["input", "select", "change"].forEach(function (evt) {
   document.addEventListener(evt, function (e) {
     if (e.target && e.target.id && e.target.closest(".work, .menubar, .statusbar, .overlay")) saveSettings();
@@ -2383,6 +2724,48 @@ loadSettings();
 // as "Файл") can never eat the stem of a longer word ("Файлов").
 const PAGE_EN = [
   ['<html lang="ru">', '<html lang="en">'],
+  ["Реестры OTDR и кабелей…", "OTDR and cable registries…"],
+  ["Реестры OTDR и кабелей", "OTDR and cable registries"],
+  ["Реестр OTDR", "OTDR registry"],
+  ["Реестр кабелей", "Cable registry"],
+  ["Прибор из реестра", "Instrument from registry"],
+  ["Кабель из реестра", "Cable from registry"],
+  ["— вручную —", "— enter manually —"],
+  ["— не менять —", "— keep unchanged —"],
+  ["Длина волны для нормы", "Wavelength for the standard"],
+  ["Производитель", "Manufacturer"],
+  ["Модель", "Model"],
+  ["Марка", "Brand"],
+  ["Тип волокна", "Fibre type"],
+  ["Затухание 1310, дБ/км", "Attenuation 1310, dB/km"],
+  ["Затухание 1550, дБ/км", "Attenuation 1550, dB/km"],
+  ["1310, дБ/км", "1310, dB/km"],
+  ["1550, дБ/км", "1550, dB/km"],
+  ["Добавить прибор", "Add instrument"],
+  ["Добавить кабель", "Add cable"],
+  ["Источник", "Source"],
+  ["Встроенная", "Built-in"],
+  ["Моя", "Mine"],
+  ["Удалить запись", "Delete entry"],
+  ["Нет записей", "No entries"],
+  ["Экспорт JSON…", "Export JSON…"],
+  ["Импорт JSON…", "Import JSON…"],
+  ["Удалить мои записи", "Delete my entries"],
+  ["Встроенные записи изменить нельзя. Свои записи хранятся в профиле приложения и не попадают в файлы трасс.", "Built-in entries cannot be changed. Your entries are stored in the application profile and never written to trace files."],
+  ["Заполните производителя, модель, длину волны и IOR", "Fill in the manufacturer, model, wavelength and IOR"],
+  ["Заполните марку или тип волокна, затухание и IOR", "Fill in the brand or fibre type, attenuation and IOR"],
+  ["Такая запись уже есть", "This entry already exists"],
+  ["Прибор добавлен в реестр", "Instrument added to the registry"],
+  ["Кабель добавлен в реестр", "Cable added to the registry"],
+  ["Куда сохранить реестры", "Where to save the registries"],
+  ["Реестры сохранены: ", "Registries saved: "],
+  ["Не удалось сохранить реестры: ", "Could not save the registries: "],
+  ["Импортировано записей: ", "Entries imported: "],
+  ["Не удалось прочитать JSON: ", "Could not read the JSON: "],
+  ["Своих записей нет", "You have no entries"],
+  ["Удалить все свои записи из реестров?", "Delete all your registry entries?"],
+  ["Свои записи удалены", "Your entries were deleted"],
+  ["Запись реестра удалена", "Registry entry deleted"],
   ["Показать или скрыть список файлов", "Show or hide the file list"],
   ["Настройки интерфейса хранятся локально в профиле приложения. Язык применяется сразу после перезагрузки страницы.", "Interface settings are stored locally in the application profile. The language is applied after the page reloads."],
   ["Пороги событий", "Event thresholds"],
@@ -2729,8 +3112,8 @@ const PAGE_EN = [
     "OpenSTV __VERSION__\\nViewing, editing and batch processing of OTDR traces (SOR/Bellcore).\\n\\nThe SOR format is read natively.",
   ],
   [
-    "Просмотр рефлектограмм, курсоры A/B, зум, события.\\nПравка паспорта и событий, обрезка, шумоподавление, правка графика.\\nExcel/CSV, печать и PDF, протоколы ВОЛС, отчёт по участку A→B.\\nСоздание новых трасс, двунаправленный режим, пакетные преобразования.",
-    "Reflectograms, A/B cursors, zoom, events.\\nEditing trace details and events, cropping, denoising, trace editing.\\nExcel/CSV, printing and PDF, fibre link protocols, A→B span report.\\nCreating traces, bidirectional mode, batch transforms.",
+    "Просмотр рефлектограмм, курсоры A/B, зум, события.\\nПравка паспорта и событий, обрезка, шумоподавление, правка графика.\\nExcel/CSV, печать и PDF, протоколы ВОЛС, отчёт по участку A→B.\\nСоздание новых трасс, двунаправленный режим, пакетные преобразования.\\nРеестры OTDR и кабелей.",
+    "Reflectograms, A/B cursors, zoom, events.\\nEditing trace details and events, cropping, denoising, trace editing.\\nExcel/CSV, printing and PDF, fibre link protocols, A→B span report.\\nCreating traces, bidirectional mode, batch transforms.\\nOTDR and cable registries.",
   ],
 ];
 

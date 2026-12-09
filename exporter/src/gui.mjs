@@ -1242,6 +1242,30 @@ async function handle(req, res, opts = {}) {
     return sendJson(res, 200, { out: resolve(out), bytes: buf.length });
   }
 
+  if (req.method === "POST" && url.pathname === "/api/registries") {
+    const body = await readJson(req, t);
+    const out = String(body.out ?? "").trim();
+    if (!out) return sendJson(res, 400, { error: t("api.noOutFile") });
+    if (!isAllowed(opts.allowed, dirname(resolve(out)))) return denyPath(res, t);
+    const text = String(body.json ?? "");
+    if (!text) return sendJson(res, 400, { error: t("api.noJsonData") });
+    if (Buffer.byteLength(text, "utf8") > 1024 * 1024) return sendJson(res, 400, { error: t("api.jsonTooLarge") });
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return sendJson(res, 400, { error: t("api.badJson") });
+    }
+    const buf = Buffer.from(JSON.stringify(parsed, null, 2) + "\n", "utf8");
+    try {
+      mkdirSync(dirname(resolve(out)), { recursive: true });
+      writeFileSync(resolve(out), buf);
+    } catch (e) {
+      return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
+    }
+    return sendJson(res, 200, { out: resolve(out), bytes: buf.length });
+  }
+
   if (req.method === "POST" && url.pathname === "/api/browse") {
     const body = await readJson(req, t);
     const kind = body.kind === "save" ? "save" : body.kind === "open" ? "open" : body.kind === "files" ? "files" : body.kind === "image" ? "image" : "dir";
@@ -1271,9 +1295,11 @@ async function handle(req, res, opts = {}) {
         ? t("api.filter.csv")
         : /\.html?$/i.test(initial)
           ? t("api.filter.html")
-          : /\.png$/i.test(initial)
-            ? t("api.filter.png")
-            : t("api.filter.excel");
+          : /\.json$/i.test(initial)
+            ? t("api.filter.json")
+            : /\.png$/i.test(initial)
+              ? t("api.filter.png")
+              : t("api.filter.excel");
       const picked = await pickSaveFile(opts.dialogs, title, initial, filter);
       if (picked) {
         allowPath(opts.allowed, picked);

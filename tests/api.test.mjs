@@ -33,6 +33,24 @@ async function setup(t) {
   return { base, token, dir, source, post };
 }
 
+test("a registry JSON file is validated and written inside allowed folders", async (t) => {
+  const { dir, post } = await setup(t);
+  const out = join(dir, "registries.json");
+  const data = { version: 1, otdr: [{ maker: "EXFO", model: "FTB-200", wavelengthNm: 1550, ior: 1.4682 }], cables: [] };
+  const ok = await post("/api/registries", { out, json: JSON.stringify(data) });
+  assert.equal(ok.status, 200);
+  assert.ok(existsSync(out));
+  assert.equal(JSON.parse(readFileSync(out, "utf8")).otdr[0].model, "FTB-200");
+
+  const bad = await post("/api/registries", { out, json: "{not json" });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /JSON/);
+
+  const outside = await post("/api/registries", { out: join(dir, "..", "escape.json"), json: JSON.stringify(data) });
+  assert.equal(outside.status, 403);
+  assert.match((await outside.json()).error, /вне/);
+});
+
 test("a PNG screenshot is validated and written inside allowed folders", async (t) => {
   const { dir, post } = await setup(t);
   const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

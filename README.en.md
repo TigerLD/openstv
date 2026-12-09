@@ -24,6 +24,11 @@ Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-
 - Length units: a "Kilometres / Metres" switch in settings changes the X axis,
   the event table, parameters, the cursor readout and Excel/print reports.
   SOR data and the edit fields stay in metres/kilometres.
+- OTDR and cable registries (`Tools → Registries…`): built-in instrument and
+  generic fibre presets, your own entries in the application profile, JSON
+  import and export. Picking an instrument fills in the wavelength and IOR;
+  picking a cable fills in the brand, fibre type and 1310/1550 nm attenuation
+  when creating a trace, in batch transforms and in fibre link protocols.
 
 ## What's new in 1.6.0
 
@@ -222,6 +227,9 @@ without an automated test, **[ ]** — not implemented.
 - [x] Length units: a "Kilometres / Metres" switch in settings changes the X
   axis, event table, parameters, cursor readout and Excel/print reports —
   `tests/report-options.test.mjs`
+- [x] OTDR and cable registries: built-in presets, user entries in the profile,
+  JSON import/export, fill-in for trace creation, batch transforms and
+  protocols — `tests/registries.test.mjs`, `tests/api.test.mjs`
 - [x] Editing the trace passport and events (add/edit/delete) with CRC
   recalculation — API tests `tests/api.test.mjs`, `tests/server.test.mjs`
 - [x] Trimming by A/B cursors and noise reduction of a section — API tests
