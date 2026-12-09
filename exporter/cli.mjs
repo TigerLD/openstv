@@ -24,7 +24,7 @@ import { checksumStateText, integrityText } from "./src/format.mjs";
 import { CHART_HINT_TRACES } from "./src/excel.mjs";
 import { translator } from "./src/i18n.mjs";
 
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
 
 const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обработка OTDR-трасс (SOR/Bellcore)
 

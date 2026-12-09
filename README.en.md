@@ -13,7 +13,7 @@ contains none of its code, assets, texts or icons. The SOR format is implemented
 from the public Telcordia SR-4731 specification and files provided by the user.
 Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-## What's new in 1.7.0 (in development)
+## What's new in 1.7.0
 
 - Trace navigator: an overview strip of the whole reflectogram with a viewport
   window now sits under the chart. Drag the window to pan, use the wheel to
@@ -178,9 +178,9 @@ Ready-to-use files are in [Releases](https://github.com/TigerLD/openstv/releases
 
 | File | Purpose |
 |---|---|
-| `OpenSTV-1.6.0-win64.exe` | desktop app with its own Windows window (the only variant) |
-| `OpenSTV-1.6.0.AppImage` | Linux: the same app without installation (needs FUSE 2) |
-| `openstv-desktop_1.6.0_amd64.deb` | Linux: package for Debian/Ubuntu |
+| `OpenSTV-1.7.0-win64.exe` | desktop app with its own Windows window (the only variant) |
+| `OpenSTV-1.7.0.AppImage` | Linux: the same app without installation (needs FUSE 2) |
+| `openstv-desktop_1.7.0_amd64.deb` | Linux: package for Debian/Ubuntu |
 
 There are no separate `*-browser.exe` or `*-cli.exe` files in the release any
 more. The command line is available in the main file:
@@ -189,7 +189,7 @@ standalone SEA build can be built manually (`exporter/build.mjs`) and are not
 part of the release.
 
 Nothing needs to be installed. On the first run the desktop version unpacks
-into `%LOCALAPPDATA%\OpenSTV\1.6.0`; subsequent launches are instant.
+into `%LOCALAPPDATA%\OpenSTV\1.7.0`; subsequent launches are instant.
 The files are unsigned, so Windows SmartScreen may show a warning.
 
 ## Features
