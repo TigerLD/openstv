@@ -21,6 +21,7 @@ import {
 import { openBrowserUrl, startGui } from "./src/gui.mjs";
 import { instanceFiles } from "./src/instance.mjs";
 import { checksumStateText, integrityText } from "./src/format.mjs";
+import { CHART_HINT_TRACES } from "./src/excel.mjs";
 import { translator } from "./src/i18n.mjs";
 
 const VERSION = "1.6.0";
@@ -44,6 +45,10 @@ const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обра
   export     Excel-отчёт: сводка по всем трассам + лист на каждую трассу
   csv        один CSV: по строке на событие (;, UTF-8 BOM — открывается в Excel)
   transform  пакетно изменить метаданные SOR и сохранить копии
+
+Параметры export:
+  --out <файл>           имя Excel-файла (по умолчанию report.xlsx)
+  --no-charts            не вставлять графики рефлектограмм (меньше памяти)
 
 Параметры transform:
   --out-dir <dir>        куда писать результат (обязательно)
@@ -276,7 +281,13 @@ async function main() {
     : cmd === "csv" ? "events.csv" : "report.xlsx";
 
   if (cmd === "export") {
-    const abs = await exportXlsx(out, models);
+    const charts = flags["no-charts"] !== true;
+    if (charts && models.length > CHART_HINT_TRACES) {
+      console.error(
+        `[hint] ${models.length} traces: disable charts (--no-charts) to reduce the memory footprint`,
+      );
+    }
+    const abs = await exportXlsx(out, models, "ru", { charts });
     const events = models.reduce((a, m) => a + m.events.length, 0);
     console.log(`written ${abs} (${models.length} trace(s), ${events} events)`);
   } else {

@@ -2,6 +2,7 @@
 // Served with a per-response CSP nonce; no template interpolation inside.
 import { normalizeLang } from "./i18n.mjs";
 import { CABLE_PRESETS, OTDR_PRESETS } from "./registries.mjs";
+import { CHART_HINT_TRACES } from "./excel.mjs";
 
 const PAGE_RU = `<!doctype html>
 <html lang="ru">
@@ -383,7 +384,9 @@ const PAGE_RU = `<!doctype html>
       <h3>Excel и CSV</h3>
       <label class="fl">Excel-файл</label>
       <div class="row"><input id="xlsxOut"><button class="ghost" data-pick="xlsx">…</button></div>
+      <label class="chk"><input type="checkbox" id="xlsxCharts" checked> Графики в отчёте</label>
       <button class="primary wide" id="doXlsx">Экспорт Excel по выбранным</button>
+      <div class="hint">Для больших выборок отключите графики, чтобы уменьшить объём памяти.</div>
       <label class="fl">CSV-файл</label>
       <div class="row"><input id="csvOut"><button class="ghost" data-pick="csv">…</button></div>
       <button class="wide" id="doCsv">Экспорт CSV по выбранным</button>
@@ -507,6 +510,8 @@ const PAGE_RU = `<!doctype html>
       <label class="fl" for="setUnits" style="margin-top:8px">Единицы длины</label>
       <select id="setUnits"><option value="km">Километры</option><option value="m">Метры</option></select>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setRecalcCrc"> дописывать CRC приборов, которые её не пишут</label>
+      <label class="chk" id="setKeepPrevRow" style="margin-top:6px"><input type="checkbox" id="setKeepPrev"> хранить предыдущую версию после обновления</label>
+      <div class="hint" id="setKeepPrevHint" style="margin-top:4px">Если выключено, каталоги старых версий удаляются при следующем запуске.</div>
       <h3>Пороги событий</h3>
       <label class="chk"><input type="checkbox" id="setEventLimits"> отмечать события, превышающие пороги</label>
       <table class="limits">
@@ -577,6 +582,7 @@ const PAGE_RU = `<!doctype html>
 <script nonce="__NONCE__">
 var OTDR_PRESETS = ${JSON.stringify(OTDR_PRESETS)};
 var CABLE_PRESETS = ${JSON.stringify(CABLE_PRESETS)};
+var CHART_HINT_TRACES = ${CHART_HINT_TRACES};
 var rows = [], selected = new Set();
 var TOKEN = new URLSearchParams(location.search).get("token") || "";
 function $(s) { return document.querySelector(s); }
@@ -1862,9 +1868,13 @@ async function doExport(type) {
   }
   busy(true);
   await ensureReportLogo();
+  var charts = type === "xlsx" ? repChecked("xlsxCharts", true) : true;
+  if (type === "xlsx" && charts && files.length > CHART_HINT_TRACES) {
+    log("Выбрано " + files.length + " трасс: отключите графики в отчёте, чтобы уменьшить объём памяти", "warn");
+  }
   log("Экспорт: " + files.length + " трасс …");
   try {
-    var j = await api("/api/export", { type: type, files: files, out: out, thresholds: thresholdPayload(), report: reportOptions() });
+    var j = await api("/api/export", { type: type, files: files, out: out, charts: charts, thresholds: thresholdPayload(), report: reportOptions() });
     log("Готово: " + j.out + " · трасс " + j.traces + " · событий " + j.events, "ok");
     if (j.skipped && j.skipped.length) log("пропущено файлов: " + j.skipped.length, "warn");
   } catch (e) {
@@ -2681,7 +2691,7 @@ function saveSettings() {
       if (el) s[id] = el.value;
     });
     ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setNavigator", "setRecalcCrc", "lsa",
-      "setEventLimits", "repFileName", "repWorkInfo", "repStartEnd", "repOperator", "repComment",
+      "xlsxCharts", "setEventLimits", "repFileName", "repWorkInfo", "repStartEnd", "repOperator", "repComment",
       "repThresholds", "repCursors", "repLocalTime"].forEach(function (id) {
       var el = $("#" + id);
       if (el) s[id] = !!el.checked;
@@ -2710,6 +2720,40 @@ function loadSettings() {
 }
 loadSettings();
 renderRegistries();
+
+// "Keep the previous version" is stored on disk, not in localStorage: the NSIS
+// launcher reads the marker before the interface starts, so a browser setting
+// would be too late. The checkbox is hidden when the launcher is unavailable.
+function syncKeepPrev(keep, supported) {
+  var box = $("#setKeepPrev"), row = $("#setKeepPrevRow"), hint = $("#setKeepPrevHint");
+  if (!box) return;
+  if (!supported) {
+    if (row) row.hidden = true;
+    if (hint) hint.hidden = true;
+    return;
+  }
+  box.checked = !!keep;
+}
+async function loadLauncherSetting() {
+  try {
+    var r = await fetch("/api/ping", { headers: { "x-openstv-token": TOKEN } });
+    var j = await r.json();
+    syncKeepPrev(j.keepPrevious, j.launcher !== false);
+  } catch (e) {}
+}
+$("#setKeepPrev").addEventListener("change", async function () {
+  var box = this, keep = box.checked;
+  try {
+    var j = await api("/api/keep-previous", { keep: keep });
+    box.checked = !!j.keepPrevious;
+    log(j.keepPrevious ? "Предыдущая версия будет сохранена" : "Старые версии будут удалены при следующем запуске", "ok");
+  } catch (e) {
+    box.checked = !keep;
+    log(e.message, "err");
+  }
+});
+loadLauncherSetting();
+
 ["input", "select", "change"].forEach(function (evt) {
   document.addEventListener(evt, function (e) {
     if (e.target && e.target.id && e.target.closest(".work, .menubar, .statusbar, .overlay")) saveSettings();
@@ -2766,6 +2810,14 @@ const PAGE_EN = [
   ["Удалить все свои записи из реестров?", "Delete all your registry entries?"],
   ["Свои записи удалены", "Your entries were deleted"],
   ["Запись реестра удалена", "Registry entry deleted"],
+  ["Графики в отчёте", "Charts in the report"],
+  ["Для больших выборок отключите графики, чтобы уменьшить объём памяти.", "For large batches, turn off charts to reduce the memory footprint."],
+  ["Выбрано", "Selected"],
+  ["трасс: отключите графики в отчёте, чтобы уменьшить объём памяти", "traces: turn off charts in the report to reduce the memory footprint"],
+  ["Предыдущая версия будет сохранена", "The previous version will be kept"],
+  ["Старые версии будут удалены при следующем запуске", "Older versions will be deleted at the next launch"],
+  ["хранить предыдущую версию после обновления", "keep the previous version after an update"],
+  ["Если выключено, каталоги старых версий удаляются при следующем запуске.", "When off, folders of older versions are deleted at the next launch."],
   ["Показать или скрыть список файлов", "Show or hide the file list"],
   ["Настройки интерфейса хранятся локально в профиле приложения. Язык применяется сразу после перезагрузки страницы.", "Interface settings are stored locally in the application profile. The language is applied after the page reloads."],
   ["Пороги событий", "Event thresholds"],

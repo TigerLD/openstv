@@ -16,3 +16,18 @@ export function instanceFiles(env = process.env, platform = process.platform) {
   const dir = stateDir(env, platform);
   return { dir, port: join(dir, "openstv.port"), token: join(dir, "openstv.token") };
 }
+
+// The NSIS launcher keeps every unpacked release in %LOCALAPPDATA%\OpenSTV\
+// <version> and reads this marker to decide whether to keep the previous one.
+// The launcher deletes other version folders by default, so the marker exists
+// only while the user has asked to keep them.
+export function launcherDir(env = process.env, platform = process.platform) {
+  if (platform !== "win32") return null;
+  const local = env.LOCALAPPDATA || join(homedir(), "AppData", "Local");
+  return join(local, "OpenSTV");
+}
+
+export function keepPreviousFile(env = process.env, platform = process.platform) {
+  const dir = launcherDir(env, platform);
+  return dir ? join(dir, "keep-previous") : null;
+}

@@ -1,7 +1,7 @@
 // Local graphical shell: a tiny HTTP server + browser UI (no external deps).
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import {
   collect,
@@ -30,7 +30,7 @@ import { normalizeReportOptions } from "./report.mjs";
 import { renderPage } from "./page.mjs";
 import { detectLang, normalizeLang, translator } from "./i18n.mjs";
 import { checksumRecalculatedText, checksumStateText, integrityText } from "./format.mjs";
-import { stateDir } from "./instance.mjs";
+import { keepPreviousFile, launcherDir, stateDir } from "./instance.mjs";
 
 const VERSION = "1.6.0";
 const SOL_KM_PER_US = 0.299792458;
@@ -318,7 +318,31 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "GET" && url.pathname === "/api/ping") {
-    return sendJson(res, 200, { ok: true, version: VERSION, lang });
+    const marker = keepPreviousFile();
+    return sendJson(res, 200, {
+      ok: true,
+      version: VERSION,
+      lang,
+      launcher: launcherDir() !== null,
+      keepPrevious: marker ? existsSync(marker) : false,
+    });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/keep-previous") {
+    const marker = keepPreviousFile();
+    if (!marker) return sendJson(res, 400, { error: t("api.noLauncher") });
+    const body = await readJson(req, t);
+    try {
+      if (body.keep === true) {
+        mkdirSync(dirname(marker), { recursive: true });
+        writeFileSync(marker, "1\n", "utf8");
+      } else {
+        rmSync(marker, { force: true });
+      }
+    } catch (e) {
+      return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
+    }
+    return sendJson(res, 200, { keepPrevious: body.keep === true });
   }
 
   // The language belongs to the server: reports are generated there, so a
@@ -458,6 +482,7 @@ async function handle(req, res, opts = {}) {
       : await exportXlsx(out, models, lang, {
         thresholds: normalizeThresholds(body.thresholds),
         report: normalizeReportOptions(body.report),
+        charts: body.charts !== false,
       });
     return sendJson(res, 200, {
       out: abs,

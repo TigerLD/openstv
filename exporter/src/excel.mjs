@@ -11,6 +11,12 @@ import { decodeEventType } from "./sor.mjs";
 import { eventExceedances, limitsForWavelength } from "./thresholds.mjs";
 import { normalizeReportOptions, reportImage } from "./report.mjs";
 
+// Large exports are dominated by the embedded PNG reflectograms: every chart
+// is a 900x320 image kept in memory until the workbook is written. The
+// interface and the CLI offer `charts: false` for such batches and show this
+// threshold as a hint.
+export const CHART_HINT_TRACES = 500;
+
 const THIN = { style: "thin", color: { argb: "FF9E9E9E" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
 const HEADER_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFDDEBF7" } };
@@ -183,7 +189,7 @@ function addEvents(ws, model, t, lang, thresholds, report) {
   }
 }
 
-function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report) {
+function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report, charts = true) {
   const ws = wb.addWorksheet(sheetName ?? safeSheetName(model.file, new Set(), t));
   ws.columns = [
     { width: 32 },
@@ -229,7 +235,7 @@ function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report) {
   ws.addRow([]);
   addEvents(ws, model, t, lang, thresholds, report);
 
-  if (Array.isArray(model.trace) && model.trace.length > 1) {
+  if (charts && Array.isArray(model.trace) && model.trace.length > 1) {
     ws.addRow([]);
     const cap = ws.addRow([t(report.units === "m" ? "report.captionM" : "report.captionKm")]);
     cap.font = LABEL_FONT;
@@ -312,9 +318,16 @@ function safeSheetName(name, used = new Set(), t = translator("ru")) {
   return candidate;
 }
 
-export async function buildWorkbook(models, { summary = true, lang = "ru", thresholds = null, report = null } = {}) {
+export async function buildWorkbook(models, {
+  summary = true,
+  lang = "ru",
+  thresholds = null,
+  report = null,
+  charts = true,
+} = {}) {
   const t = translator(lang);
   const opts = normalizeReportOptions(report);
+  const drawCharts = charts !== false;
   const wb = new ExcelJS.Workbook();
   wb.creator = "OpenSTV";
   wb.created = new Date();
@@ -363,7 +376,7 @@ export async function buildWorkbook(models, { summary = true, lang = "ru", thres
     t("report.sheet.events").toLowerCase(),
   ]);
   for (const m of models) {
-    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets, t), t, lang, thresholds, opts);
+    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets, t), t, lang, thresholds, opts, drawCharts);
   }
   return wb;
 }

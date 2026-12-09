@@ -1,0 +1,153 @@
+// The NSIS launcher unpacks the current release into
+// %LOCALAPPDATA%\OpenSTV\<version> and, after a successful unpack, removes the
+// folders of other versions. "Keep the previous version" (a marker written by
+// the interface) turns that off, and a folder of a running release must stay.
+//
+// The test builds a tiny launcher with a stand-in executable, so it does not
+// need Electron or the packaged app. makensis ships with electron-builder's
+// cache; on hosts without it (Linux CI) the test is skipped.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = join(here, "..");
+const nsi = join(repo, "desktop", "launcher", "openstv.nsi");
+const icon = join(repo, "desktop", "app", "icon.ico");
+
+function findMakensis(root, depth = 0) {
+  if (depth > 5 || !existsSync(root)) return null;
+  let entries;
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name.toLowerCase() === "makensis.exe") {
+      return join(root, entry.name);
+    }
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const found = findMakensis(join(root, entry.name), depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+function makensis() {
+  if (process.env.NSIS && existsSync(process.env.NSIS)) return process.env.NSIS;
+  const fromCache = findMakensis(join(repo, "desktop", ".cache", "builder"));
+  if (fromCache) return fromCache;
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    const full = join(dir, "makensis.exe");
+    if (existsSync(full)) return full;
+  }
+  const programFiles = join(process.env.ProgramFiles ?? "C:\\Program Files (x86)", "NSIS", "makensis.exe");
+  return existsSync(programFiles) ? programFiles : null;
+}
+
+const build = process.platform === "win32" ? makensis() : null;
+const skip = build ? false : "makensis is not available on this host";
+
+// One launcher, one install root for every case: the current release is
+// "1.7.0" and the launcher stays the same, only the folders change.
+const root = build ? mkdtempSync(join(tmpdir(), "openstv-launcher-")) : null;
+const installRoot = root ? join(root, "OpenSTV") : null;
+const launcher = root ? join(root, "OpenSTV-launcher.exe") : null;
+
+function prepare() {
+  rmSync(installRoot, { recursive: true, force: true });
+  mkdirSync(installRoot, { recursive: true });
+}
+
+function buildLauncher() {
+  const src = join(root, "src");
+  mkdirSync(src, { recursive: true });
+  // Any program that exits at once: the launcher only needs a file named
+  // OpenSTV.exe to start after unpacking.
+  copyFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "where.exe"), join(src, "OpenSTV.exe"));
+  const result = spawnSync(
+    build,
+    [
+      "/V1",
+      `/DOUTFILE=${launcher}`,
+      `/DSOURCEDIR=${src}`,
+      `/DICON=${icon}`,
+      "/DAPPVERSION=1.7.0",
+      `/DINSTALLROOT=${installRoot}`,
+      "/DSILENTTEST",
+      nsi,
+    ],
+    { encoding: "utf8", timeout: 120000 },
+  );
+  assert.equal(result.status, 0, `makensis failed: ${result.stdout ?? ""}${result.stderr ?? ""}`);
+  assert.ok(existsSync(launcher), "launcher was built");
+}
+
+function runLauncher() {
+  // spawnSync waits for the launcher process itself; the app it starts is a
+  // stand-in that exits immediately.
+  const result = spawnSync(launcher, [], { encoding: "utf8", timeout: 120000 });
+  assert.equal(result.status, 0, `launcher failed: ${result.stdout ?? ""}${result.stderr ?? ""}`);
+}
+
+function makeVersion(version) {
+  const dir = join(installRoot, version);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "OpenSTV.exe"), "", "utf8");
+  writeFileSync(join(dir, ".complete"), "", "utf8");
+  return dir;
+}
+
+test("the launcher removes folders of other versions", { skip }, () => {
+  buildLauncher();
+  prepare();
+  const old = makeVersion("1.6.0");
+  runLauncher();
+  assert.ok(!existsSync(old), "1.6.0 is deleted after 1.7.0 unpacks");
+  assert.ok(existsSync(join(installRoot, "1.7.0", ".complete")), "the current version is unpacked");
+});
+
+test("the current version folder and a running one are kept", { skip }, () => {
+  prepare();
+  const current = makeVersion("1.7.0");
+  const running = makeVersion("1.5.0");
+  // A file opened with FileShare.None makes the folder rename fail, the same
+  // way a running OpenSTV locks its own directory.
+  const script =
+    `$f=[IO.File]::Open('${join(running, "OpenSTV.exe").replaceAll("'", "''")}','Open','Read','None'); ` +
+    `Start-Process -FilePath '${launcher.replaceAll("'", "''")}' -Wait; ` +
+    "Start-Sleep -Milliseconds 500; $f.Close()";
+  const result = spawnSync(
+    "powershell",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    { encoding: "utf8", timeout: 120000 },
+  );
+  assert.equal(result.status, 0, `powershell failed: ${result.stdout ?? ""}${result.stderr ?? ""}`);
+  assert.ok(existsSync(current), "the current version stays");
+  assert.ok(existsSync(running), "a folder of a running version is not touched");
+  assert.ok(!existsSync(join(installRoot, ".old-1.5.0")), "the failed rename is rolled back");
+});
+
+test("the keep-previous marker stops the cleanup", { skip }, () => {
+  prepare();
+  const old = makeVersion("1.6.0");
+  writeFileSync(join(installRoot, "keep-previous"), "1\n", "utf8");
+  runLauncher();
+  assert.ok(existsSync(old), "1.6.0 stays when the marker is present");
+});

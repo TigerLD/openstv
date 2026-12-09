@@ -29,6 +29,14 @@ Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-
   import and export. Picking an instrument fills in the wavelength and IOR;
   picking a cable fills in the brand, fibre type and 1310/1550 nm attenuation
   when creating a trace, in batch transforms and in fibre link protocols.
+- Excel charts can be turned off: the "Charts in the report" checkbox in the
+  report dialog or `--no-charts` on the command line. Tables, events and the
+  summary stay, while the file and peak memory get noticeably smaller; for
+  batches over 500 traces both the interface and the CLI hint at it.
+- Old versions after an update: the launcher deletes the folders of other
+  versions in `%LOCALAPPDATA%\OpenSTV\` after a successful unpack. The "keep
+  the previous version" setting preserves them; a folder of a running instance
+  is left alone.
 
 ## What's new in 1.6.0
 
@@ -321,6 +329,9 @@ variants.
 The file is a thin NSIS launcher: on the first run it shows progress and unpacks
 the program into `%LOCALAPPDATA%\OpenSTV\<version>` (a few seconds, ~300 MB),
 then launches it. Subsequent runs use the unpacked copy and start immediately.
+After a successful unpack the launcher removes the folders of other versions;
+the "keep the previous version" setting in the interface stops that, and the
+folder of a running instance is never touched.
 To remove it, close the program and delete the `%LOCALAPPDATA%\OpenSTV` folder.
 Nothing is written to the registry, the Start menu or Program Files; no
 administrator rights are needed.

@@ -27,6 +27,12 @@ SetCompressorDictSize 64
 
 !define MUI_ICON "${ICON}"
 
+; Куда распаковываются версии. Определяется отдельно, чтобы тест мог собрать
+; лаунчер в временный каталог и не трогать профиль пользователя.
+!ifndef INSTALLROOT
+  !define INSTALLROOT "$LOCALAPPDATA\OpenSTV"
+!endif
+
 Name "OpenSTV"
 Caption "OpenSTV"
 OutFile "${OUTFILE}"
@@ -35,9 +41,13 @@ BrandingText "OpenSTV"
 RequestExecutionLevel user
 AutoCloseWindow true
 ShowInstDetails nevershow
-SilentInstall normal
+!ifdef SILENTTEST
+  SilentInstall silent
+!else
+  SilentInstall normal
+!endif
 
-InstallDir "$LOCALAPPDATA\OpenSTV\${APPVERSION}"
+InstallDir "${INSTALLROOT}\${APPVERSION}"
 
 VIProductVersion "${APPVERSION}.0"
 VIAddVersionKey "ProductName" "OpenSTV"
@@ -104,7 +114,39 @@ Section "-OpenSTV"
   unpack_done:
 SectionEnd
 
+; После успешной распаковки убираем каталоги других версий. Маркер
+; keep-previous пишет интерфейс, когда включена настройка «Хранить предыдущую
+; версию»; по умолчанию его нет и старые версии удаляются.
+;
+; Папку занятого приложения переименовать нельзя (Windows не даёт), поэтому
+; Rename используется как проверка занятости: не удалось — пропускаем. Ошибки
+; удаления игнорируются: место освободится при следующем запуске.
+Function CleanOldVersions
+  IfFileExists "${INSTALLROOT}\keep-previous" clean_end
+  FindFirst $0 $1 "${INSTALLROOT}\*"
+  clean_loop:
+    StrCmp $1 "" clean_close
+    StrCmp $1 "." clean_next
+    StrCmp $1 ".." clean_next
+    StrCmp $1 "${APPVERSION}" clean_next
+    IfFileExists "${INSTALLROOT}\$1\*.*" 0 clean_next
+    Rename "${INSTALLROOT}\$1" "${INSTALLROOT}\.old-$1"
+    IfErrors clean_next
+    ClearErrors
+    RMDir /r "${INSTALLROOT}\.old-$1"
+    IfErrors 0 clean_next
+      ClearErrors
+      Rename "${INSTALLROOT}\.old-$1" "${INSTALLROOT}\$1"
+    clean_next:
+    FindNext $0 $1
+    Goto clean_loop
+  clean_close:
+    FindClose $0
+  clean_end:
+FunctionEnd
+
 Function .onInstSuccess
+  Call CleanOldVersions
   ; `--cli` or `cli` runs the command line inside the same release. The
   ; launcher waits for it and returns its exit code; `cli` is accepted as a
   ; shorter alias and normalized to `--cli`.
