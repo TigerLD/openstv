@@ -64,6 +64,13 @@ NSIS-запускатель (`launcher/openstv.nsi`), внутри которо�
 3. Удаление: закрыть программу и удалить `%LOCALAPPDATA%\OpenSTV`.
    В реестр, меню «Пуск» и Program Files ничего не пишется:
    `RequestExecutionLevel user`.
+4. Старые версии: после успешной распаковки `.onInstSuccess` перебирает
+   `%LOCALAPPDATA%\OpenSTV\*` и удаляет каталоги, кроме текущего. Папка
+   занятого экземпляра не переименовывается и потому не трогается; ошибки
+   удаления игнорируются. Настройка «хранить предыдущую версию» создаёт файл
+   `%LOCALAPPDATA%\OpenSTV\keep-previous`, и тогда очистка пропускается.
+   Проверка — `tests/launcher.test.mjs` (собирает лаунчер `makensis` во
+   временном `INSTALLROOT`).
 
 ### Почему не `target: portable`
 
