@@ -15,7 +15,7 @@ const PAGE_RU = `<!doctype html>
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
   html, body { height:100%; }
-  body { margin:0; background:var(--face); color:var(--text); font:9pt "Segoe UI", Tahoma, sans-serif; overflow:hidden; }
+  body { margin:0; background:var(--face); color:var(--text); font:9pt "Segoe UI", Tahoma, sans-serif; overflow:hidden; display:flex; flex-direction:column; height:100vh; }
   button { font:9pt "Segoe UI", Tahoma, sans-serif; padding:3px 10px; border:1px solid #adadad; background:#fdfdfd; cursor:pointer; white-space:nowrap; }
   button:hover:not(:disabled) { background:#e5f3ff; border-color:#7eb4ea; }
   button:active:not(:disabled) { background:#cce8ff; }
@@ -27,7 +27,7 @@ const PAGE_RU = `<!doctype html>
   input:focus, select:focus, textarea:focus { outline:1px solid #0078d7; outline-offset:-1px; }
   textarea { width:100%; resize:vertical; font:9pt Consolas, "Courier New", monospace; }
   /* ---- menu bar ---- */
-  .menubar { display:flex; align-items:center; height:23px; background:var(--face); border-bottom:1px solid #d0d0d0; user-select:none; }
+  .menubar { display:flex; align-items:center; height:23px; flex:none; background:var(--face); border-bottom:1px solid #d0d0d0; user-select:none; }
   .menubar .brand { font-weight:600; padding:0 10px 0 8px; }
   .menu { position:relative; }
   .menu > button { border:0; background:transparent; height:23px; padding:0 9px; }
@@ -40,46 +40,62 @@ const PAGE_RU = `<!doctype html>
   .menubar .spacer { flex:1; }
   .menubar .ver { color:var(--muted); padding:0 10px; font-size:8pt; }
   /* ---- toolbar ---- */
-  .toolbar { display:flex; align-items:stretch; gap:1px; padding:2px 4px; height:58px; background:var(--face); border-bottom:1px solid #c8c8c8; overflow-x:auto; overflow-y:hidden; }
-  .toolbar button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0; min-width:50px; height:52px; border:1px solid transparent; background:transparent; padding:1px 5px; flex:none; }
+  .toolbar { display:flex; align-items:stretch; gap:1px; padding:2px 4px; min-height:58px; flex:none; flex-wrap:wrap; background:var(--face); border-bottom:1px solid #c8c8c8; overflow:visible; }
+  .toolbar button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0; min-width:50px; height:52px; border:1px solid transparent; background:transparent; padding:1px 5px; flex:0 0 auto; }
   .toolbar button:hover:not(:disabled) { background:#e5f3ff; border-color:#99c9e8; }
   .toolbar button .ico { font-size:18px; line-height:22px; color:#2b579a; }
   .toolbar button .cap { font-size:8pt; color:#222; }
   .toolbar .sep { width:1px; background:#c8c8c8; margin:6px 5px; }
   /* ---- work area ---- */
-  .work { display:grid; grid-template-columns:284px minmax(0,1fr) 300px; height:calc(100vh - 23px - 58px - 23px); min-height:320px; }
-  .work.nofiles { grid-template-columns:0 minmax(0,1fr) 300px; }
-  .files { display:flex; flex-direction:column; background:#fff; border-right:1px solid #c8c8c8; min-width:0; overflow:hidden; }
+  .work { display:flex; flex:1; min-width:0; min-height:0; overflow:hidden; }
+  .work.nofiles .files, .work.nofiles #resizeFiles { display:none; }
+  .files { display:flex; flex-direction:column; flex:0 0 auto; width:284px; min-width:180px; max-width:40%; background:#fff; border-right:1px solid #c8c8c8; overflow:hidden; }
   .pathbar { display:flex; flex-wrap:wrap; gap:3px; padding:3px; border-bottom:1px solid #e0e0e0; background:var(--face); align-items:center; }
-  .pathbar input { flex:1; }
+  .pathbar input { flex:1 1 90px; }
   .stats { padding:3px 6px; color:var(--muted); font-size:8pt; border-bottom:1px solid #e0e0e0; background:var(--face); }
   .filelist { flex:1; overflow:auto; }
-  .viewer { display:flex; flex-direction:column; min-width:0; background:var(--face); }
-  .viewhead { display:flex; align-items:center; gap:8px; padding:2px 6px; border-bottom:1px solid #d0d0d0; background:var(--face); font-size:8.5pt; min-height:24px; overflow:hidden; }
+  .viewer { display:flex; flex-direction:column; flex:1 1 auto; min-width:320px; min-height:0; background:var(--face); overflow:hidden; }
+  .viewhead { display:flex; align-items:center; gap:8px; padding:2px 6px; border-bottom:1px solid #d0d0d0; background:var(--face); font-size:8.5pt; min-height:24px; flex:none; overflow:hidden; }
   .viewhead .name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:34%; }
   .viewhead .meta { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; }
   .viewhead button { flex:none; }
   .viewhead button.slim { padding:1px 6px; font-size:11px; }
   .viewhead .spacer { flex:1; }
-  .chartarea { flex:1; min-height:160px; padding:2px; background:#fff; border-bottom:1px solid #c8c8c8; }
+  .chartarea { flex:1 1 auto; min-height:160px; min-width:0; padding:2px; background:#fff; border-bottom:1px solid #c8c8c8; overflow:hidden; }
   #chart { width:100%; height:100%; display:block; background:#fff; cursor:crosshair; touch-action:none; }
   .navbar { flex:none; height:50px; padding:2px; background:#fff; border-bottom:1px solid #c8c8c8; }
   .navbar[hidden] { display:none; }
   #nav { width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
   #nav.dragging { cursor:grabbing; }
-  .eventarea { height:184px; display:flex; flex-direction:column; background:#fff; }
+  .eventarea { height:184px; min-height:110px; flex:none; display:flex; flex-direction:column; background:#fff; overflow:hidden; }
   .eventarea .evtable { flex:1; max-height:none; overflow:auto; }
-  .side { overflow:auto; background:#fff; border-left:1px solid #c8c8c8; }
+  .side { flex:0 0 auto; width:300px; min-width:180px; max-width:40%; overflow-y:auto; overflow-x:hidden; background:#fff; border-left:1px solid #c8c8c8; }
+  /* Panel splitters: a thin opaque strip between panes. Pointer capture keeps
+     the drag alive when the cursor leaves the window. */
+  .resizer { flex:none; position:relative; z-index:4; background:var(--light); touch-action:none; user-select:none; }
+  .resizer.v { width:5px; cursor:col-resize; border-left:1px solid #c8c8c8; border-right:1px solid #c8c8c8; }
+  .resizer.h { height:5px; cursor:row-resize; border-top:1px solid #c8c8c8; border-bottom:1px solid #c8c8c8; }
+  .resizer:hover, body.resizing-col .resizer.v { background:#7eb4ea; }
+  .resizer.h:hover, body.resizing-row .resizer.h { background:#7eb4ea; }
+  body.resizing-col, body.resizing-col * { cursor:col-resize !important; user-select:none !important; }
+  body.resizing-row, body.resizing-row * { cursor:row-resize !important; user-select:none !important; }
   .sidehead { padding:3px 6px; background:#e8e8e8; border-bottom:1px solid #c8c8c8; font-weight:600; font-size:8.5pt; }
   .params { border-top:1px solid #e0e0e0; font-size:8.5pt; }
   .params table { border-collapse:collapse; width:100%; table-layout:fixed; }
   .params td { padding:1px 5px; border-bottom:1px solid #ededed; vertical-align:top; }
   .params td.k { width:46%; color:#333; background:#fafafa; white-space:normal; overflow-wrap:anywhere; }
   .params td.v { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .statusbar { height:23px; display:flex; align-items:center; gap:12px; padding:0 6px; background:var(--face); border-top:1px solid #c8c8c8; font-size:8.5pt; white-space:nowrap; overflow:hidden; }
+  .statusbar { height:23px; min-height:23px; flex:none; display:flex; align-items:center; gap:12px; padding:0 6px; background:var(--face); border-top:1px solid #c8c8c8; font-size:8.5pt; white-space:nowrap; overflow:hidden; position:relative; z-index:5; }
   .statusbar .spacer { flex:1; }
-  .statusbar label { display:inline-flex; align-items:center; gap:4px; }
+  .statusbar label { display:inline-flex; align-items:center; gap:4px; flex:none; }
+  #vReadout { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #statusInfo { flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:40%; }
   /* ---- tables ---- */
+  .filelist table { table-layout:fixed; width:100%; }
+  .filelist th:nth-child(1), .filelist td:nth-child(1) { width:28px; }
+  .filelist th:nth-child(2), .filelist td:nth-child(2) { width:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .filelist th:nth-child(3), .filelist td:nth-child(3) { width:75px; }
+  .filelist th:nth-child(4), .filelist td:nth-child(4) { width:44px; }
   .tablewrap { overflow:auto; }
   .evtable { overflow:auto; }
   table { border-collapse:collapse; width:100%; font-size:8.5pt; }
@@ -142,12 +158,18 @@ const PAGE_RU = `<!doctype html>
     #printArea svg { width:100%; height:230px; display:block; }
   }
   @media (max-width:1100px) {
-    .work { grid-template-columns:240px minmax(0,1fr) 250px; }
+    .files { width:240px; }
+    .side { width:250px; }
     .edits { grid-template-columns:1fr 1fr; }
   }
-  @media (max-width:820px) {
-    .work { grid-template-columns:200px minmax(0,1fr); }
-    .side { display:none; }
+  @media (max-width:1024px) {
+    .work { overflow-x:auto; overflow-y:hidden; }
+    .files { width:200px; min-width:180px; }
+    .side { width:210px; min-width:180px; }
+  }
+  @media (max-height:520px) {
+    .viewer { overflow-y:auto; }
+    .chartarea { flex:0 0 160px; }
   }
 </style>
 </head>
@@ -237,6 +259,8 @@ const PAGE_RU = `<!doctype html>
     </div>
   </aside>
 
+  <div class="resizer v" id="resizeFiles" title="Изменить ширину панели файлов"></div>
+
   <section class="viewer" id="viewerCard" hidden>
     <div class="viewhead">
       <span class="name" id="vName">—</span>
@@ -253,6 +277,7 @@ const PAGE_RU = `<!doctype html>
     <div class="navbar" id="navWrap" hidden>
       <svg id="nav" preserveAspectRatio="none"></svg>
     </div>
+    <div class="resizer h" id="resizeEvents" title="Изменить высоту таблицы событий"></div>
     <div class="eventarea">
       <div class="sidehead" style="display:flex;align-items:center;gap:10px">События<span class="hint" id="evSel"></span><span class="hint bad" id="vLimitNote" hidden></span></div>
       <div class="evtable">
@@ -264,6 +289,8 @@ const PAGE_RU = `<!doctype html>
       <div id="vEventsNote" style="display:none;color:#b00020;font-size:8.5pt;padding:4px 2px"></div>
     </div>
   </section>
+
+  <div class="resizer v" id="resizeSide" title="Изменить ширину панели параметров"></div>
 
   <aside class="side">
     <div class="sidehead">Параметры</div>
@@ -658,10 +685,12 @@ function render() {
       var c = document.createElement("td");
       if (i === 1) c.className = "r";
       c.textContent = v;
+      if (i === 0) c.title = r.file;
       tr.appendChild(c);
     });
     var crc = document.createElement("td");
     crc.textContent = crcShort(r.crc);
+    crc.title = crc.textContent;
     if (r.integrity === "broken") crc.className = "bad";
     tr.appendChild(crc);
     tr.title = r.file;
@@ -679,7 +708,7 @@ function render() {
 var view = null;
 var editMode = false;
 var pendingEdits = [];
-var CH = { w: 1000, h: 340, l: 62, r: 18, t: 18, b: 36 };
+var CH = { w: 1000, h: 340, l: 62, r: 18, t: 26, b: 36 };
 
 // The view/report unit switch only affects how distances are shown; SOR data,
 // the edit form and the API always stay in metres/kilometres.
@@ -771,10 +800,15 @@ function chartSvg(rr) {
   for (i = 0; i <= 4; i++) {
     var vy = ymin + (ymax - ymin) * i / 4, py = Y(vy);
     if (showGrid) o.push('<line x1="' + L + '" y1="' + py.toFixed(1) + '" x2="' + (w - R) + '" y2="' + py.toFixed(1) + '" stroke="#dfdfdf"/>');
+    var dbLabelY = Math.max(10, T - 14);
+    // Keep the top tick clear of the "dB" caption: the caption sits above the
+    // plot, so the top numeric label is omitted when the gap is too small for
+    // two 11 px lines.
+    if (i === 4 && py + 4 - dbLabelY < 30) continue;
     o.push('<text x="' + (L - 6) + '" y="' + (py + 4).toFixed(1) + '" font-size="11" fill="#333" text-anchor="end">' + vy.toFixed(2) + '</text>');
   }
   o.push('<text x="' + (w - R) + '" y="' + (h - 5) + '" font-size="10" fill="#555" text-anchor="end">' + (units() === "m" ? "м" : "км") + '</text>');
-  o.push('<text x="' + (L - 6) + '" y="' + (T - 4) + '" font-size="10" fill="#555" text-anchor="end">дБ</text>');
+  o.push('<text x="' + (L - 6) + '" y="' + Math.max(10, T - 14) + '" font-size="10" fill="#555" text-anchor="end">дБ</text>');
 
   // Full trace in black; the A..B span is drawn green on top.
   var parts = [], span = [];
@@ -980,7 +1014,134 @@ function renderChart() {
   updateReadout();
 }
 
-window.addEventListener("resize", function () { if (view) renderChart(); });
+// Panel sizes are kept in pixels: extra width and height always go to the
+// chart. The clamps below run on every window resize and fullscreen change, so
+// a restored window cannot leave a panel outside the viewport.
+var PANEL_MIN = 180, CENTER_MIN = 320, CHART_MIN = 160, EVENTS_MIN = 110;
+var panelSizes = { left: 0, right: 0, events: 0 };
+
+function pxWidth(el, fallback) {
+  if (!el) return fallback;
+  var w = parseFloat(window.getComputedStyle(el).width);
+  return isFinite(w) && w > 0 ? w : fallback;
+}
+
+function clampSide(which, value) {
+  var work = $("#work");
+  var total = (work && work.clientWidth) || window.innerWidth || 1024;
+  var other = which === "left" ? panelSizes.right : panelSizes.left;
+  var max = Math.max(PANEL_MIN, Math.min(total * 0.4, total - CENTER_MIN - other - 10));
+  return Math.round(Math.max(PANEL_MIN, Math.min(max, value)));
+}
+
+function maxEventsHeight() {
+  var viewer = $("#viewerCard"), nav = $("#navWrap"), head = $(".viewhead");
+  if (!viewer || viewer.hidden) return Math.max(EVENTS_MIN, panelSizes.events || 184);
+  var used = (head ? head.offsetHeight : 24) + (nav && !nav.hidden ? nav.offsetHeight : 0);
+  return Math.max(EVENTS_MIN, (viewer.clientHeight || 0) - used - CHART_MIN - 5);
+}
+
+function clampEvents(value) {
+  var max = maxEventsHeight();
+  return Math.round(Math.max(EVENTS_MIN, Math.min(max, value)));
+}
+
+function applyPanelSizes() {
+  var files = $("#filesPane"), side = $(".side"), events = $(".eventarea");
+  if (!files || !side) return;
+  if (!panelSizes.left) panelSizes.left = pxWidth(files, 284);
+  if (!panelSizes.right) panelSizes.right = pxWidth(side, 300);
+  if (!panelSizes.events) panelSizes.events = pxWidth(events, 184);
+  panelSizes.left = clampSide("left", panelSizes.left);
+  panelSizes.right = clampSide("right", panelSizes.right);
+  files.style.width = panelSizes.left + "px";
+  side.style.width = panelSizes.right + "px";
+  if (events) {
+    panelSizes.events = clampEvents(panelSizes.events);
+    events.style.height = panelSizes.events + "px";
+  }
+}
+
+var chartRaf = 0;
+function scheduleChart() {
+  if (chartRaf) return;
+  chartRaf = requestAnimationFrame(function () {
+    chartRaf = 0;
+    if (view) renderChart();
+  });
+}
+
+function relayout() {
+  applyPanelSizes();
+  scheduleChart();
+}
+
+function bindResizer(el, kind) {
+  if (!el) return;
+  el.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    var startX = e.clientX, startY = e.clientY;
+    var startLeft = panelSizes.left, startRight = panelSizes.right, startEvents = panelSizes.events;
+    var active = true;
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    document.body.classList.add(kind === "events" ? "resizing-row" : "resizing-col");
+
+    function move(ev) {
+      if (!active) return;
+      if (kind === "left") panelSizes.left = clampSide("left", startLeft + ev.clientX - startX);
+      else if (kind === "right") panelSizes.right = clampSide("right", startRight - (ev.clientX - startX));
+      else panelSizes.events = clampEvents(startEvents - (ev.clientY - startY));
+      applyPanelSizes();
+      scheduleChart();
+    }
+    function cleanup() {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", end);
+      el.removeEventListener("pointercancel", end);
+      el.removeEventListener("lostpointercapture", end);
+      window.removeEventListener("pointerup", end, true);
+      window.removeEventListener("blur", end);
+    }
+    function end() {
+      if (!active) return;
+      active = false;
+      cleanup();
+      try { el.releasePointerCapture(e.pointerId); } catch (err) {}
+      document.body.classList.remove("resizing-row", "resizing-col");
+      applyPanelSizes();
+      scheduleChart();
+    }
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.addEventListener("lostpointercapture", end);
+    window.addEventListener("pointerup", end, true);
+    window.addEventListener("blur", end);
+  });
+  el.addEventListener("dblclick", function () {
+    if (kind === "left") panelSizes.left = 284;
+    else if (kind === "right") panelSizes.right = 300;
+    else panelSizes.events = 184;
+    relayout();
+  });
+}
+bindResizer($("#resizeFiles"), "left");
+bindResizer($("#resizeSide"), "right");
+bindResizer($("#resizeEvents"), "events");
+
+// ResizeObserver fires after the CSS layout, which is exactly what maximize,
+// unmaximize and F11 need: the old canvas size is gone before the redraw.
+if (typeof ResizeObserver !== "undefined") {
+  var ro = new ResizeObserver(function () { relayout(); });
+  [$("#work"), $("#viewerCard"), $(".chartarea"), $("#navWrap")].forEach(function (el) {
+    if (el) ro.observe(el);
+  });
+}
+window.addEventListener("resize", relayout);
+document.addEventListener("fullscreenchange", relayout);
+window.addEventListener("orientationchange", relayout);
+applyPanelSizes();
 
 function renderParams(d) {
   var p = d.params;
@@ -2109,6 +2270,7 @@ function toggleFiles() {
   work.classList.toggle("nofiles");
   $("#setFiles").checked = !work.classList.contains("nofiles");
   saveSettings();
+  relayout();
 }
 
 function zoomBy(factor) {
@@ -2247,9 +2409,9 @@ $("#tbReports").addEventListener("click", function () { openDlg("dlgReports"); }
 
 function applyRatio() {
   var wide = $("#setRatio").checked;
-  var ev = document.querySelector(".eventarea");
-  if (ev) ev.style.height = wide ? "120px" : "184px";
-  if (view) renderChart();
+  panelSizes.events = wide ? 120 : 184;
+  applyPanelSizes();
+  if (view) scheduleChart();
 }
 $("#setRatio").addEventListener("change", applyRatio);
 $("#setGrid").addEventListener("change", function () {
@@ -2999,6 +3161,9 @@ const PAGE_EN = [
   ["Параметры измерения записаны: ", "Measurement settings written: "],
   ["Параметры измерения…", "Measurement settings…"],
   ["Параметры", "Parameters"],
+  ["Изменить ширину панели файлов", "Resize the file list"],
+  ["Изменить ширину панели параметров", "Resize the parameters panel"],
+  ["Изменить высоту таблицы событий", "Resize the event table"],
   ["Расстояние, км", "Distance, km"],
   ["Расстояние, м", "Distance, m"],
   ["Дата и время (UTC)", "Date and time (UTC)"],

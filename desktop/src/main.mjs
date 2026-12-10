@@ -108,6 +108,14 @@ function createWindow(url) {
   });
 
   win.once("ready-to-show", () => win.show());
+  // Maximize/unmaximize and F11 can arrive before Chromium finishes the new
+  // layout. The page uses ResizeObserver, and this repaint request closes the
+  // gap where the old frame is still on screen for one extra paint.
+  for (const event of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) {
+    win.on(event, () => {
+      if (!win.isDestroyed()) win.webContents.invalidate();
+    });
+  }
   win.on("closed", () => {
     mainWindow = null;
   });
