@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "eslint": "^9.39.5",
+    "eslint": "^10.16.0",
     "postject": "^1.0.0-alpha.6"
   }
 }
