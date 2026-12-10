@@ -231,6 +231,10 @@ test("P2: a dropped single file allows edits next to it without outDir", async (
   mkdirSync(deep, { recursive: true });
   const source = join(deep, "dropped.sor");
   copyFileSync(smallFixture, source);
+  const deep2 = join(dir, "other");
+  mkdirSync(deep2, { recursive: true });
+  const secondSource = join(deep2, "dropped2.sor");
+  copyFileSync(smallFixture, secondSource);
   const started = await startGui({ port: 0, openBrowser: false, token: "review-token", lang: "ru", langFile: "", profileDir: dir });
   t.after(() => started.close());
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -246,6 +250,13 @@ test("P2: a dropped single file allows edits next to it without outDir", async (
   const res = await post("/api/event", { file: source, action: "add", event: { distanceM: 100, spliceLossDb: 0.1 } });
   assert.equal(res.status, 200);
   assert.equal(dirname((await res.json()).out), resolve(deep));
+
+  // Several dropped files from different folders each allow their own folder.
+  const scanBoth = await post("/api/scan", { files: [source, secondSource] });
+  assert.equal(scanBoth.status, 200);
+  const other = await post("/api/event", { file: secondSource, action: "add", event: { distanceM: 100, spliceLossDb: 0.1 } });
+  assert.equal(other.status, 200);
+  assert.equal(dirname((await other.json()).out), resolve(deep2));
 });
 
 test("P2: the CRC table matches the bitwise reference and is fast enough", () => {

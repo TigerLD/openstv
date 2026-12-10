@@ -466,7 +466,12 @@ async function handle(req, res, opts = {}) {
     let files;
     let base;
     if (picked.length) {
-      picked.forEach((f) => allowPath(opts.allowed, f));
+      picked.forEach((f) => {
+        allowPath(opts.allowed, f);
+        // Like "save" in browse: choosing a file also allows its folder, so a
+        // follow-up edit without outDir can write next to the source.
+        allowPath(opts.allowed, dirname(f));
+      });
       // A drop may contain folders as well as files: expand them the same way
       // the folder scan does, otherwise a dropped directory is read as a file.
       files = collect(picked, { recursive: body.recursive !== false });
