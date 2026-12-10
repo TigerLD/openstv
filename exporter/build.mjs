@@ -31,6 +31,10 @@ await build({
   target: "node24",
   outfile: bundlePath,
   legalComments: "none",
+  // unzipper lazily requires the optional AWS SDK inside its S3 helper. The
+  // application only opens local files, so the call is never reached; leaving
+  // it external keeps the bundle free of a dependency we do not ship.
+  external: ["@aws-sdk/client-s3"],
   banner: { js: "/* OpenSTV — Node.js Single Executable Application build */" },
   logLevel: "warning",
 });

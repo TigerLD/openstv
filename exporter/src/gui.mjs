@@ -1,8 +1,8 @@
 // Local graphical shell: a tiny HTTP server + browser UI (no external deps).
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
   collect,
   exportCsv,
@@ -93,6 +93,65 @@ function readJson(req, t) {
     });
     req.on("error", reject);
   });
+}
+
+// Form values and user registries live in the application profile, not in
+// localStorage: Chromium scopes storage by origin, and the GUI listens on a
+// random port, so a saved value would not survive a restart. Only these fixed
+// names inside stateDir() are reachable through the API, never an arbitrary path.
+const PROFILE_FILES = {
+  settings: "openstv-settings.json",
+  registries: "openstv-registries.json",
+};
+const MAX_PROFILE_BYTES = 1024 * 1024;
+
+function profileFile(kind, dir) {
+  const name = PROFILE_FILES[kind];
+  if (!name) return null;
+  const base = resolve(dir || stateDir());
+  const full = resolve(base, name);
+  const prefix = base.endsWith(sep) ? base : base + sep;
+  return full.startsWith(prefix) ? full : null;
+}
+
+// A missing or damaged file is not an error: the page falls back to its defaults
+// and rewrites the file on the next change. A profile larger than 1 MB is ignored
+// as well, so a hand-made file cannot flood the browser.
+function readProfileFile(kind, dir) {
+  const file = profileFile(kind, dir);
+  if (!file) return null;
+  try {
+    const text = readFileSync(file, "utf8");
+    if (Buffer.byteLength(text, "utf8") > MAX_PROFILE_BYTES) return null;
+    const data = JSON.parse(text);
+    return data && typeof data === "object" && !Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+// Atomic write: a temporary file in the same directory is renamed over the
+// target, so a crash or a full disk never leaves a half-written profile.
+function writeProfileFile(kind, dir, data) {
+  const file = profileFile(kind, dir);
+  if (!file) return { error: "name" };
+  const text = `${JSON.stringify(data, null, 2)}\n`;
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > MAX_PROFILE_BYTES) return { error: "large" };
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+    try {
+      writeFileSync(tmp, text, "utf8");
+      renameSync(tmp, file);
+    } catch (e) {
+      rmSync(tmp, { force: true });
+      throw e;
+    }
+    return { bytes };
+  } catch (e) {
+    return { error: "write", message: e.message };
+  }
 }
 
 // Downsample a reflectogram to min/max pairs so the browser gets a light payload
@@ -326,6 +385,27 @@ async function handle(req, res, opts = {}) {
       launcher: launcherDir() !== null,
       keepPrevious: marker ? existsSync(marker) : false,
     });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/profile") {
+    const dir = runtime.profileDir;
+    return sendJson(res, 200, {
+      settings: readProfileFile("settings", dir),
+      registries: readProfileFile("registries", dir),
+    });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/profile") {
+    const body = await readJson(req, t);
+    const kind = body.name === "settings" ? "settings" : body.name === "registries" ? "registries" : null;
+    if (!kind) return sendJson(res, 400, { error: t("api.profileBadName") });
+    if (!body.data || typeof body.data !== "object" || Array.isArray(body.data)) {
+      return sendJson(res, 400, { error: t("api.profileBadData") });
+    }
+    const out = writeProfileFile(kind, runtime.profileDir, body.data);
+    if (out.error === "large") return sendJson(res, 413, { error: t("api.profileTooLarge") });
+    if (out.error) return sendJson(res, 400, { error: t("api.cantWrite", { error: out.message }) });
+    return sendJson(res, 200, { ok: true, bytes: out.bytes });
   }
 
   if (req.method === "POST" && url.pathname === "/api/keep-previous") {
@@ -1349,22 +1429,26 @@ export function startGui({
   token,
   dialogs = null,
   lang,
-  langFile = join(stateDir(), "openstv.lang"),
+  profileDir = stateDir(),
+  langFile,
 } = {}) {
   const secret = token || randomBytes(16).toString("hex");
   const allowed = new Set();
+  // The language file sits next to the settings and registries. An explicit
+  // langFile (including "" to disable persistence in tests) always wins.
+  const langPath = langFile === undefined ? join(profileDir, "openstv.lang") : langFile;
   // Explicit option (tests, the desktop shell) wins, then the saved choice,
   // then the operating-system locale on the first run.
   let initialLang = normalizeLang(lang);
-  if (!initialLang && langFile) {
+  if (!initialLang && langPath) {
     try {
-      initialLang = normalizeLang(readFileSync(langFile, "utf8"));
+      initialLang = normalizeLang(readFileSync(langPath, "utf8"));
     } catch {
       // no saved choice yet
     }
   }
   if (!initialLang) initialLang = detectLang();
-  const runtime = { lang: initialLang, langFile };
+  const runtime = { lang: initialLang, langFile: langPath, profileDir };
   const server = createServer((req, res) => {
     handle(req, res, { onQuit, token: secret, allowed, dialogs, runtime }).catch((e) => {
       try {

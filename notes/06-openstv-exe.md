@@ -14,7 +14,9 @@
 
 1. **esbuild**: `cli.mjs` → `build/openstv.cjs`
    (`bundle: true, platform: node, format: cjs, target: node24`).
-   Формат CJS обязателен: SEA грузит только CommonJS.
+   Формат CJS обязателен: SEA грузит только CommonJS. Модуль
+   `@aws-sdk/client-s3` помечен внешним: `unzipper` требует его лениво в
+   S3-ветке, а приложение открывает только локальные файлы.
 2. **Blob**: `node --experimental-sea-config build/sea-config.json`
    → `build/openstv.blob` (`disableExperimentalSEAWarning`, `useCodeCache: false`).
 3. **Копия**: `node.exe` → `dist/OpenSTV.exe`.

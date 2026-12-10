@@ -124,7 +124,7 @@ test("report units switch distances to metres in Excel", async () => {
   assert.ok(values.includes("Дистанция, м"));
   assert.ok(!values.includes("Дистанция, км"));
   assert.ok(values.includes("Длина окна данных, м"));
-  assert.ok(values.includes("Длина волокна, м"));
+  assert.ok(values.includes("Длина по данным прибора (n), м"));
   const ev = m.events.find((e) => e.distanceM > 1) ?? m.events[0];
   assert.ok(values.includes(String(+ev.distanceM.toFixed(3))));
 });

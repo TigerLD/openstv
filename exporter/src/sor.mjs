@@ -125,8 +125,8 @@ function parseFxdParams(r, block, format) {
   }
   // KeyEvents store one-way time of flight in 0.1 ns units. Distance is
   // km = raw * 1e-4 * c / n (no factor 2); see notes/05-sor-format.md.
-  // Confirmed indirectly on real traces (events stay inside the window);
-  // an exact check needs a coil of known length.
+  // Confirmed by the declared ranges of two vendors, not by a physical reel;
+  // the check lives in tests/distance-ranges.test.mjs.
   if (!(f.indexOfRefraction > 0)) throw new SorError("FxdParams: некорректный показатель преломления");
   if (!(f.sampleSpacingUs > 0)) throw new SorError("FxdParams: некорректный шаг дискретизации");
   if (!(f.numDataPoints > 0)) throw new SorError("FxdParams: нулевое число точек");

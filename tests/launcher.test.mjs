@@ -123,6 +123,24 @@ test("the launcher removes folders of other versions", { skip }, () => {
   assert.ok(existsSync(join(installRoot, "1.7.0", ".complete")), "the current version is unpacked");
 });
 
+test("service folders next to version folders are not touched", { skip }, () => {
+  prepare();
+  const old = makeVersion("1.6.0");
+  // Names without two dots are not versions: a cache folder and a profile
+  // folder must survive an update even though they sit in INSTALLROOT.
+  const data = join(installRoot, "data");
+  const profile = join(installRoot, "profile");
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, "cache.bin"), "x", "utf8");
+  mkdirSync(profile, { recursive: true });
+  writeFileSync(join(profile, "settings.json"), "{}", "utf8");
+  runLauncher();
+  assert.ok(!existsSync(old), "1.6.0 is deleted");
+  assert.ok(existsSync(join(installRoot, "1.7.0", ".complete")), "1.7.0 is unpacked");
+  assert.ok(existsSync(join(data, "cache.bin")), "data is not a version folder and stays");
+  assert.ok(existsSync(join(profile, "settings.json")), "profile is not a version folder and stays");
+});
+
 test("the current version folder and a running one are kept", { skip }, () => {
   prepare();
   const current = makeVersion("1.7.0");

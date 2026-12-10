@@ -17,9 +17,9 @@
     "start": "electron ."
   },
   "devDependencies": {
-    "electron": "45.3.3",
-    "electron-builder": "^26.0.12",
-    "esbuild": "^0.25.10"
+    "electron": "45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
   },
   "build": {
     "appId": "ru.openstv.app",

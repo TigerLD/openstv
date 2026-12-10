@@ -72,9 +72,9 @@ const PAGE_RU = `<!doctype html>
   .side { overflow:auto; background:#fff; border-left:1px solid #c8c8c8; }
   .sidehead { padding:3px 6px; background:#e8e8e8; border-bottom:1px solid #c8c8c8; font-weight:600; font-size:8.5pt; }
   .params { border-top:1px solid #e0e0e0; font-size:8.5pt; }
-  .params table { border-collapse:collapse; width:100%; }
+  .params table { border-collapse:collapse; width:100%; table-layout:fixed; }
   .params td { padding:1px 5px; border-bottom:1px solid #ededed; vertical-align:top; }
-  .params td.k { width:46%; color:#333; background:#fafafa; }
+  .params td.k { width:46%; color:#333; background:#fafafa; white-space:normal; overflow-wrap:anywhere; }
   .params td.v { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .statusbar { height:23px; display:flex; align-items:center; gap:12px; padding:0 6px; background:var(--face); border-top:1px solid #c8c8c8; font-size:8.5pt; white-space:nowrap; overflow:hidden; }
   .statusbar .spacer { flex:1; }
@@ -990,14 +990,14 @@ function renderParams(d) {
     ["Длина волны", p.wavelengthNm + " нм"],
     ["Импульс", p.pulseNs.join(" / ") + " нс"],
     ["Длина окна данных", fmtDist(d.rangeM)],
-    ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtDist(d.fiberLengthM)],
+    ["Длина по данным прибора (n)", d.fiberLengthM == null ? "не найдена" : fmtDist(d.fiberLengthM)],
     ["Число точек", d.points],
     ["Разрешение", (d.resolutionM * 1000).toFixed(0) + " мм"],
     ["Показатель преломления", p.ior.toFixed(4)],
     ["Накоплений", p.numAverages],
     ["Время накопления", p.averagingTimeS ? p.averagingTimeS.toFixed(1) + " с" : "—"],
     ["Полные потери", d.summary && d.summary.totalLossDb > 0 ? d.summary.totalLossDb.toFixed(3) + " дБ" : "—"],
-    ["Сводка прибора", d.params.summaryStale ? d.params.summaryNotice : "приборная, события не правились"],
+    ["Сводка прибора", d.params.summaryStale ? d.params.summaryNotice : "приборная, без правок"],
     ["Прибор", [p.supplier, p.otdr].filter(function (v) { return v && v.trim(); }).join(" ") || "—"],
     ["Серийный номер", p.otdrSerial || "—"],
     ["ПО", p.software || "—"],
@@ -1619,7 +1619,7 @@ function buildPrintSection(d, withCursors, report) {
       ["Длина волны", p.wavelengthNm + " нм"],
       ["Импульс", p.pulseNs.join(" / ") + " нс"],
       ["Длина окна данных", fmtDist(d.rangeM)],
-      ["Длина волокна", d.fiberLengthM == null ? "не найдена" : fmtDist(d.fiberLengthM)],
+      ["Длина по данным прибора (n)", d.fiberLengthM == null ? "не найдена" : fmtDist(d.fiberLengthM)],
       ["Точек", String(d.points)],
       ["Разрешение", (d.resolutionM * 1000).toFixed(0) + " мм"],
       ["Показатель преломления", p.ior.toFixed(4)],
@@ -2435,17 +2435,10 @@ function regNormalizeAll(raw) {
   });
   return out;
 }
-function loadRegistries() {
-  try {
-    var raw = localStorage.getItem(REG_KEY);
-    return raw ? regNormalizeAll(JSON.parse(raw)) : { otdr: [], cables: [] };
-  } catch (e) {
-    return { otdr: [], cables: [] };
-  }
-}
-var registryCustom = loadRegistries();
+// User rows live in stateDir()/openstv-registries.json (loaded by loadProfile()).
+var registryCustom = { otdr: [], cables: [] };
 function saveRegistries() {
-  try { localStorage.setItem(REG_KEY, JSON.stringify(registryCustom)); } catch (e) {}
+  saveProfile("registries", registryCustom).catch(function (e) { log(e.message, "err"); });
 }
 function mergedRegistries() {
   return { otdr: OTDR_PRESETS.concat(registryCustom.otdr), cables: CABLE_PRESETS.concat(registryCustom.cables) };
@@ -2675,50 +2668,124 @@ $("#protoWave").addEventListener("change", function () {
 
 log("Готово к работе. Выберите папку и нажмите «Сканировать».");
 
-// Persist the working folders and form values between runs (browser profile of
-// the app only; nothing is written outside it).
+// Persist the working folders and form values between runs. The page sends them
+// to the local server, which stores the profile in stateDir(); localStorage is
+// read once, only to migrate values saved by older versions.
 var SETTINGS_KEY = "openstv.settings.v1";
+var settingsTimer = null;
+// Until the profile is read, a write would replace the stored values with the
+// defaults visible at startup. Such an early change is remembered and saved
+// right after the profile is applied.
+var profileReady = false;
+var settingsDirty = false;
+function collectSettings() {
+  var s = {};
+  ["dir", "outDir", "tOutDir", "protoOrg", "protoObject", "protoCable", "protoNorm",
+    "protoKind", "protoOut", "xlsxOut", "csvOut", "spanOut",
+    "gRange", "gPoints", "gWave", "gPulse", "gIor", "gSlope", "gCable",
+    "gFiber", "gOperator", "gName", "gOutDir", "spanA", "spanB", "setUnits",
+    "thSplice1310", "thRefl1310", "thSplice1550", "thRefl1550", "thSpliceOther", "thReflOther",
+    "repHeader", "repExtra", "repFooter", "repLogoPath"].forEach(function (id) {
+    var el = $("#" + id);
+    if (el) s[id] = el.value;
+  });
+  ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setNavigator", "setRecalcCrc", "lsa",
+    "xlsxCharts", "setEventLimits", "repFileName", "repWorkInfo", "repStartEnd", "repOperator", "repComment",
+    "repThresholds", "repCursors", "repLocalTime"].forEach(function (id) {
+    var el = $("#" + id);
+    if (el) s[id] = !!el.checked;
+  });
+  return s;
+}
+function saveProfile(name, data) {
+  return api("/api/profile", { name: name, data: data });
+}
 function saveSettings() {
   try {
-    var s = {};
-    ["dir", "outDir", "tOutDir", "protoOrg", "protoObject", "protoCable", "protoNorm",
-      "protoKind", "protoOut", "xlsxOut", "csvOut", "spanOut",
-      "gRange", "gPoints", "gWave", "gPulse", "gIor", "gSlope", "gCable",
-      "gFiber", "gOperator", "gName", "gOutDir", "spanA", "spanB", "setUnits",
-      "thSplice1310", "thRefl1310", "thSplice1550", "thRefl1550", "thSpliceOther", "thReflOther",
-      "repHeader", "repExtra", "repFooter", "repLogoPath"].forEach(function (id) {
-      var el = $("#" + id);
-      if (el) s[id] = el.value;
-    });
-    ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setNavigator", "setRecalcCrc", "lsa",
-      "xlsxCharts", "setEventLimits", "repFileName", "repWorkInfo", "repStartEnd", "repOperator", "repComment",
-      "repThresholds", "repCursors", "repLocalTime"].forEach(function (id) {
-      var el = $("#" + id);
-      if (el) s[id] = !!el.checked;
-    });
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+    if (!profileReady) { settingsDirty = true; return; }
+    var s = collectSettings();
+    // Input events fire per keystroke; one write per idle pause is enough and
+    // keeps the profile file from being rewritten dozens of times a second.
+    if (settingsTimer) clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(function () {
+      settingsTimer = null;
+      saveProfile("settings", s).catch(function () {});
+    }, 300);
   } catch (e) {}
 }
-function loadSettings() {
+// Closing the window within the debounce pause must not lose the last change:
+// sendBeacon survives the unload, and the token may travel in the query string.
+window.addEventListener("pagehide", function () {
+  if (!settingsTimer || !profileReady) return;
+  clearTimeout(settingsTimer);
+  settingsTimer = null;
   try {
-    var raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return;
-    var s = JSON.parse(raw);
-    Object.keys(s).forEach(function (id) {
-      var el = $("#" + id);
-      if (!el) return;
-      if (el.type === "checkbox") el.checked = !!s[id];
-      else el.value = s[id];
-    });
-    if (s.setFiles === false) $("#work").classList.add("nofiles");
-    $("#setRatio").checked = !!s.setRatio;
-    applyRatio();
-    $("#lsa").checked = !!s.lsa;
-    $("#setLsa").checked = $("#lsa").checked;
-    refreshUnits();
+    var body = JSON.stringify({ name: "settings", data: collectSettings() });
+    navigator.sendBeacon("/api/profile?token=" + encodeURIComponent(TOKEN), new Blob([body], { type: "application/json" }));
   } catch (e) {}
+});
+function applySettings(s) {
+  Object.keys(s).forEach(function (id) {
+    var el = $("#" + id);
+    if (!el) return;
+    if (el.type === "checkbox") el.checked = !!s[id];
+    else el.value = s[id];
+  });
+  if (s.setFiles === false) $("#work").classList.add("nofiles");
+  $("#setRatio").checked = !!s.setRatio;
+  applyRatio();
+  $("#lsa").checked = !!s.lsa;
+  $("#setLsa").checked = $("#lsa").checked;
+  refreshUnits();
 }
-loadSettings();
+function readLegacy(key) {
+  try {
+    var raw = localStorage.getItem(key);
+    if (!raw) return null;
+    var data = JSON.parse(raw);
+    return data && typeof data === "object" ? data : null;
+  } catch (e) {
+    return null;
+  }
+}
+function dropLegacy(key) {
+  try { localStorage.removeItem(key); } catch (e) {}
+}
+// The key is removed only after the file was written, so a failed migration is
+// retried on the next start instead of losing the user's settings.
+async function migrateLegacy(key, kind, normalize) {
+  var data = readLegacy(key);
+  if (!data) { dropLegacy(key); return null; }
+  var value = normalize ? normalize(data) : data;
+  try {
+    var j = await saveProfile(kind, value);
+    if (j && j.ok) dropLegacy(key);
+  } catch (e) {}
+  return value;
+}
+async function loadProfile() {
+  var j = null;
+  try {
+    var r = await fetch("/api/profile", { headers: { "x-openstv-token": TOKEN } });
+    if (r.ok) j = await r.json();
+  } catch (e) {}
+  var settings = j && j.settings;
+  var registries = j && j.registries;
+  // The file wins; a leftover browser key is removed so it cannot come back if
+  // the file is deleted later.
+  if (!settings) settings = await migrateLegacy(SETTINGS_KEY, "settings", null);
+  else dropLegacy(SETTINGS_KEY);
+  if (settings) applySettings(settings);
+  if (!registries) registries = await migrateLegacy(REG_KEY, "registries", regNormalizeAll);
+  else dropLegacy(REG_KEY);
+  if (registries) {
+    registryCustom = regNormalizeAll(registries);
+    renderRegistries();
+  }
+  profileReady = true;
+  if (settingsDirty) { settingsDirty = false; saveSettings(); }
+}
+loadProfile();
 renderRegistries();
 
 // "Keep the previous version" is stored on disk, not in localStorage: the NSIS
@@ -3081,9 +3148,9 @@ const PAGE_EN = [
   ["Время накопления", "Averaging time"],
   ["Полные потери", "Total loss"],
   ["Сводка прибора", "Instrument summary"],
-  ["приборная, события не правились", "instrument, events not edited"],
+  ["приборная, без правок", "instrument, unedited"],
   ["Длина окна данных", "Data window length"],
-  ["Длина волокна", "Fibre length"],
+  ["Длина по данным прибора (n)", "Length from the instrument (n)"],
   ["Число точек", "Points"],
   ["Длина волны", "Wavelength"],
   ["Импульс", "Pulse"],

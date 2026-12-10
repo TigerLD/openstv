@@ -11,6 +11,13 @@ import { buildProtocol } from "../exporter/src/protocol.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const model = toModel(parseSor(readFileSync(join(here, "fixtures", "small.sor"))), "small.sor");
 
+test("protocol names the refractive index used for the length", () => {
+  const html = buildProtocol([model], { kind: "rd-4" });
+  assert.match(html, /Показатель преломления, использованный при расчёте:/);
+  assert.ok(html.includes(model.ior.toFixed(4)), "the actual IOR value is printed");
+  assert.match(html, /запас волокна/i, "the difference between fibre and cable length is explained");
+});
+
 test("protocol without a norm does not invent a limit", () => {
   const html = buildProtocol([model], { kind: "rd-4" });
   assert.match(html, /норма не задана/i);

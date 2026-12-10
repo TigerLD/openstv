@@ -202,6 +202,16 @@ ${traceSvg(m, t)}
   const noticeBlocks = notices
     .map((text) => `<div class="alert">${esc(text)}</div>`)
     .join("\n");
+  // The length in the table is the instrument's own value: it depends on the
+  // refractive index written in the file, not on a tape measure. The protocol
+  // names that index and reminds the reader that cable length includes slack.
+  const iorValues = [...new Set(models.map((m) => Number(m.ior).toFixed(4)).filter((v) => v !== "NaN"))];
+  const iorNote = iorValues.length
+    ? `<div class="note">${t("report.protocol.iorUsed", { values: iorValues.join(", ") })}</div>`
+    : "";
+  const fiberLengthNote = models.length
+    ? `<div class="note">${t("report.protocol.fiberLengthNote")}</div>`
+    : "";
 
   return `<!doctype html>
 <html lang="${lang}"><head><meta charset="utf-8">
@@ -241,6 +251,8 @@ ${noticeBlocks}
   : t("report.protocol.normSet", { norm: normPerKm.toFixed(2) })}
 ${lossNote}
 <div class="note">${t("report.protocol.lossPrefix", { values: lossValues })}${endEventNote}</div>
+${iorNote}
+${fiberLengthNote}
 ${verdictNotes ? `<div class="note">${t("report.protocol.bounds", { reasons: verdictNotes })}</div>` : ""}</div>
 ${details}
 ${signatures(t)}

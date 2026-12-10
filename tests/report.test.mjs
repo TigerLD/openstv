@@ -81,7 +81,7 @@ test("Excel names the data window separately and shows the computed loss", async
   const ws = wb.worksheets[0];
   const values = [];
   ws.eachRow((row) => row.eachCell((cell) => values.push(cell.value)));
-  assert.ok(values.includes("Длина волокна, км"));
+  assert.ok(values.includes("Длина по данным прибора (n), км"));
   assert.ok(values.includes("Длина окна данных, км"));
   assert.ok(values.includes("Итого потерь (расчёт), дБ"));
   assert.ok(values.some((v) => v === 0.375), "computed loss is written as a number");

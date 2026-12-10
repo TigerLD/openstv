@@ -25,8 +25,9 @@ Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-
   the event table, parameters, the cursor readout and Excel/print reports.
   SOR data and the edit fields stay in metres/kilometres.
 - OTDR and cable registries (`Tools → Registries…`): built-in instrument and
-  generic fibre presets, your own entries in the application profile, JSON
-  import and export. Picking an instrument fills in the wavelength and IOR;
+  generic fibre presets, your own entries in the application profile
+  (`openstv-registries.json` in the state folder), JSON import and export.
+  Picking an instrument fills in the wavelength and IOR;
   picking a cable fills in the brand, fibre type and 1310/1550 nm attenuation
   when creating a trace, in batch transforms and in fibre link protocols.
 - Excel charts can be turned off: the "Charts in the report" checkbox in the
@@ -34,9 +35,10 @@ Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-
   summary stay, while the file and peak memory get noticeably smaller; for
   batches over 500 traces both the interface and the CLI hint at it.
 - Old versions after an update: the launcher deletes the folders of other
-  versions in `%LOCALAPPDATA%\OpenSTV\` after a successful unpack. The "keep
-  the previous version" setting preserves them; a folder of a running instance
-  is left alone.
+  versions in `%LOCALAPPDATA%\OpenSTV\` after a successful unpack. Only folders
+  named like a version (`1.6.0`) are removed; service folders (`data`,
+  `profile`) and loose files next to them stay. The "keep the previous version"
+  setting preserves versions too; a folder of a running instance is left alone.
 
 ## What's new in 1.6.0
 

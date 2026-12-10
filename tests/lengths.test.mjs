@@ -1,8 +1,8 @@
 // Known-length reels: checks the distance formula against a measured length.
 //
-// The conversion raw -> distance is still a hypothesis (notes/05-sor-format.md),
-// so the check uses a tolerance and explains a mismatch instead of pretending
-// the formula is proven. Add rows to samples/lengths.csv:
+// The formula is confirmed by the declared ranges of two vendors, but a physical
+// reel is the final check. A mismatch is explained instead of pretending the
+// formula is proven. Add rows to samples/lengths.csv:
 //   file;length_m;tolerance_m
 // "file" is looked up next to the CSV, in samples/, or in OPENSTV_SAMPLES.
 import test from "node:test";
@@ -103,8 +103,8 @@ test("known-length reels in samples/lengths.csv keep the distance formula honest
       delta <= reel.toleranceM,
       `${reel.file}: длина волокна ${length.toFixed(3)} м, паспорт ${reel.expectedM} м, ` +
         `расхождение ${delta.toFixed(3)} м (${percent.toFixed(2)}%) больше допуска ${reel.toleranceM} м. ` +
-        "Причины: формула dist = raw·1e-4·c/n — гипотеза; IOR в файле может отличаться от " +
-        "группового показателя катушки; паспортная длина измерена с собственной погрешностью. " +
+        "Причины: IOR в файле может отличаться от группового показателя катушки; " +
+        "паспортная длина измерена с собственной погрешностью. " +
         "Сверьте IOR/длину волны и при необходимости увеличьте tolerance_m."
     );
   }
