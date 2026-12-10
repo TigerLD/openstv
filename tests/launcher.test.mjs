@@ -65,7 +65,7 @@ const build = process.platform === "win32" ? makensis() : null;
 const skip = build ? false : "makensis is not available on this host";
 
 // One launcher, one install root for every case: the current release is
-// "1.7.0" and the launcher stays the same, only the folders change.
+// "1.7.1" and the launcher stays the same, only the folders change.
 const root = build ? mkdtempSync(join(tmpdir(), "openstv-launcher-")) : null;
 const installRoot = root ? join(root, "OpenSTV") : null;
 const launcher = root ? join(root, "OpenSTV-launcher.exe") : null;
@@ -90,7 +90,7 @@ function buildLauncher() {
       `/DOUTFILE=${launcher}`,
       `/DSOURCEDIR=${src}`,
       `/DICON=${icon}`,
-      "/DAPPVERSION=1.7.0",
+      "/DAPPVERSION=1.7.1",
       `/DINSTALLROOT=${installRoot}`,
       "/DSILENTTEST",
       nsi,
@@ -121,8 +121,8 @@ test("the launcher removes folders of other versions", { skip }, () => {
   prepare();
   const old = makeVersion("1.6.0");
   runLauncher();
-  assert.ok(!existsSync(old), "1.6.0 is deleted after 1.7.0 unpacks");
-  assert.ok(existsSync(join(installRoot, "1.7.0", ".complete")), "the current version is unpacked");
+  assert.ok(!existsSync(old), "1.6.0 is deleted after 1.7.1 unpacks");
+  assert.ok(existsSync(join(installRoot, "1.7.1", ".complete")), "the current version is unpacked");
 });
 
 test("service folders next to version folders are not touched", { skip }, () => {
@@ -138,14 +138,14 @@ test("service folders next to version folders are not touched", { skip }, () => 
   writeFileSync(join(profile, "settings.json"), "{}", "utf8");
   runLauncher();
   assert.ok(!existsSync(old), "1.6.0 is deleted");
-  assert.ok(existsSync(join(installRoot, "1.7.0", ".complete")), "1.7.0 is unpacked");
+  assert.ok(existsSync(join(installRoot, "1.7.1", ".complete")), "1.7.1 is unpacked");
   assert.ok(existsSync(join(data, "cache.bin")), "data is not a version folder and stays");
   assert.ok(existsSync(join(profile, "settings.json")), "profile is not a version folder and stays");
 });
 
 test("the current version folder and a running one are kept", { skip }, () => {
   prepare();
-  const current = makeVersion("1.7.0");
+  const current = makeVersion("1.7.1");
   const running = makeVersion("1.5.0");
   // A file opened with FileShare.None makes the folder rename fail, the same
   // way a running OpenSTV locks its own directory.

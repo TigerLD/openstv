@@ -1,6 +1,6 @@
 {
   "name": "openstv-desktop",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "description": "OpenSTV — пакетная обработка OTDR-трасс (SOR)",
   "author": {

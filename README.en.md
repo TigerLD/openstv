@@ -13,6 +13,30 @@ contains none of its code, assets, texts or icons. The SOR format is implemented
 from the public Telcordia SR-4731 specification and files provided by the user.
 Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## What's new in 1.7.1
+
+- Interface settings and custom registry entries live in profile files
+  (`openstv-settings.json`, `openstv-registries.json`) and survive a restart,
+  a different port and a reinstall; old localStorage keys are migrated once
+  and removed.
+- The launcher update removes only version-named folders such as `1.6.0`;
+  service folders `data`, `profile` and "keep the previous version" are left
+  alone.
+- Independent-review fixes: deleting an event really removes it from the file;
+  a bidirectional average is not replaced by zero, and an incomplete computed
+  total is marked as such.
+- Edit results never overwrite existing files: a clash gets `_2`, `_3`, a
+  symlink target is refused, and text in loss, reflection or slope fields
+  returns a clear 400 error.
+- Command line: `inspect` prints “—” for the 32700/32767 sentinels,
+  `--key=value` and the `--` separator are supported, and the port and token
+  files are owner-only.
+- Compatibility and speed: CRC-16 uses a lookup table, scanning a huge folder
+  no longer overflows the stack, both bundles target node22, and CI runs ESLint.
+- The distance formula is verified against the declared vendor ranges; reports
+  and protocols name the refractive index used and remind about fibre slack in
+  ducts.
+
 ## What's new in 1.7.0
 
 - Trace navigator: an overview strip of the whole reflectogram with a viewport
@@ -181,9 +205,9 @@ Ready-to-use files are in [Releases](https://github.com/TigerLD/openstv/releases
 
 | File | Purpose |
 |---|---|
-| `OpenSTV-1.7.0-win64.exe` | desktop app with its own Windows window (the only variant) |
-| `OpenSTV-1.7.0.AppImage` | Linux: the same app without installation (needs FUSE 2) |
-| `openstv-desktop_1.7.0_amd64.deb` | Linux: package for Debian/Ubuntu |
+| `OpenSTV-1.7.1-win64.exe` | desktop app with its own Windows window (the only variant) |
+| `OpenSTV-1.7.1.AppImage` | Linux: the same app without installation (needs FUSE 2) |
+| `openstv-desktop_1.7.1_amd64.deb` | Linux: package for Debian/Ubuntu |
 
 There are no separate `*-browser.exe` or `*-cli.exe` files in the release any
 more. The command line is available in the main file:
@@ -192,7 +216,7 @@ standalone SEA build can be built manually (`exporter/build.mjs`) and are not
 part of the release.
 
 Nothing needs to be installed. On the first run the desktop version unpacks
-into `%LOCALAPPDATA%\OpenSTV\1.7.0`; subsequent launches are instant.
+into `%LOCALAPPDATA%\OpenSTV\1.7.1`; subsequent launches are instant.
 The files are unsigned, so Windows SmartScreen may show a warning.
 
 ## Features
@@ -310,13 +334,13 @@ The same file also works as a command line (`--cli`/`cli`), so a separate
 `OpenSTV-cli.exe` is no longer needed. The standalone SEA browser build remains
 in `exporter/build.mjs` for manual builds and is not part of the release.
 
-SHA-256 checksums of the 1.7.0 build:
+SHA-256 checksums of the 1.7.1 build:
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `OpenSTV-1.7.0-win64.exe` | 112 431 837 | `2A40206E0BBF9682E9478144670ADF942552D63581004D532BF863F12BD25D0F` |
-| `OpenSTV-1.7.0.AppImage` | 101 342 623 | `D6544E9DA96C413F6B3ACAAB14733AE76178F4818E748AB0A33B64BAFDAF5D9F` |
-| `openstv-desktop_1.7.0_amd64.deb` | 101 874 268 | `69AAFD7277D82DF07359BDC6E31B2FEBB06014A6197A4F1BB385FFDCD1AFBD03` |
+| `OpenSTV-1.7.1-win64.exe` | 112 431 837 | `2A40206E0BBF9682E9478144670ADF942552D63581004D532BF863F12BD25D0F` |
+| `OpenSTV-1.7.1.AppImage` | 101 342 623 | `D6544E9DA96C413F6B3ACAAB14733AE76178F4818E748AB0A33B64BAFDAF5D9F` |
+| `openstv-desktop_1.7.1_amd64.deb` | 101 874 268 | `69AAFD7277D82DF07359BDC6E31B2FEBB06014A6197A4F1BB385FFDCD1AFBD03` |
 
 ### Desktop app (Electron)
 
