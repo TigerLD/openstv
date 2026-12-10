@@ -1133,9 +1133,13 @@ bindResizer($("#resizeEvents"), "events");
 // ResizeObserver fires after the CSS layout, which is exactly what maximize,
 // unmaximize and F11 need: the old canvas size is gone before the redraw.
 if (typeof ResizeObserver !== "undefined") {
-  var ro = new ResizeObserver(function () { relayout(); });
-  [$("#work"), $("#viewerCard"), $(".chartarea"), $("#navWrap")].forEach(function (el) {
-    if (el) ro.observe(el);
+  var roLayout = new ResizeObserver(function () { relayout(); });
+  [$("#work"), $("#viewerCard")].forEach(function (el) {
+    if (el) roLayout.observe(el);
+  });
+  var roChart = new ResizeObserver(function () { scheduleChart(); });
+  [$(".chartarea"), $("#navWrap")].forEach(function (el) {
+    if (el) roChart.observe(el);
   });
 }
 window.addEventListener("resize", relayout);
