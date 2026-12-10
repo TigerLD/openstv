@@ -379,7 +379,7 @@ export function parseSor(buffer) {
           variants[variant] = crcVariantValue(buf, blocks.Cksum, variant);
         }
         // A zero field means the instrument never wrote a CRC (FC3200).
-        const variant = detectChecksumVariant(buf, blocks.Cksum, stored);
+        const variant = detectChecksumVariant(buf, blocks.Cksum, stored, variants);
         checksumState = variant ? CHECKSUM_STATE_BY_VARIANT[variant] : "unverified";
         checksum = {
           stored,

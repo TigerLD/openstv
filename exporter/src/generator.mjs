@@ -126,7 +126,6 @@ export function createSor(opts = {}) {
   const REF = 65535;
   const startLevel = 41;
   const raw = new Uint16Array(points);
-  let lossAt = 0;
   let stepLoss = 0;
   const toRaw = (levelDb) => Math.max(0, Math.min(65535, Math.round(REF - levelDb * 1000)));
 
@@ -189,6 +188,21 @@ export function createSor(opts = {}) {
     });
     events.forEach((ev, i) => {
       ev.number = i + 1;
+    });
+  }
+  // A real trace ends with a reflective event; without it the fibre length is
+  // unknown and the reports cannot compute a link loss. Add one at the far end
+  // unless the caller already defined an event there.
+  const last = events[events.length - 1];
+  if (opts.endEvent !== false && (!last || last.distanceM < rangeM - 1e-6)) {
+    events.push({
+      number: events.length + 1,
+      distanceM: rangeM,
+      slopeDbPerKm: 0,
+      spliceLossDb: 0,
+      reflectionLossDb: -45,
+      typeRaw: "1FFFFFLS",
+      comment: "",
     });
   }
 

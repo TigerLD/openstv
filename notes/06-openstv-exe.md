@@ -13,8 +13,10 @@
 `exporter/build.mjs`:
 
 1. **esbuild**: `cli.mjs` → `build/openstv.cjs`
-   (`bundle: true, platform: node, format: cjs, target: node24`).
-   Формат CJS обязателен: SEA грузит только CommonJS. Модуль
+   (`bundle: true, platform: node, format: cjs, target: node22`).
+   Формат CJS обязателен: SEA грузит только CommonJS. Цель `node22` совпадает
+   со сборкой Electron 45; SEA-бинарник работает на системном Node 24, для
+   которого такой синтаксис совместим. Модуль
    `@aws-sdk/client-s3` помечен внешним: `unzipper` требует его лениво в
    S3-ветке, а приложение открывает только локальные файлы.
 2. **Blob**: `node --experimental-sea-config build/sea-config.json`

@@ -74,10 +74,12 @@ Function .onInit
   ; The launcher is built with the console subsystem so that `--cli` can
   ; inherit stdout and the caller's exit code. In GUI mode the console that
   ; Windows created for us is detached immediately.
-  StrCpy $R0 $Params 5
-  StrCmp $R0 "--cli" cli_console
-  StrCpy $R0 $Params 3
-  StrCmp $R0 "cli" cli_console
+  StrCmp $Params "--cli" cli_console
+  StrCpy $R0 $Params 6
+  StrCmp $R0 "--cli " cli_console
+  StrCmp $Params "cli" cli_console
+  StrCpy $R0 $Params 4
+  StrCmp $R0 "cli " cli_console
 
   System::Call 'kernel32::GetConsoleWindow() i .r0'
   IntCmp $r0 0 console_ready
@@ -199,10 +201,12 @@ Function .onInstSuccess
   ; `--cli` or `cli` runs the command line inside the same release. The
   ; launcher waits for it and returns its exit code; `cli` is accepted as a
   ; shorter alias and normalized to `--cli`.
-  StrCpy $R0 $Params 5
-  StrCmp $R0 "--cli" cli_mode
-  StrCpy $R0 $Params 3
-  StrCmp $R0 "cli" cli_alias
+  StrCmp $Params "--cli" cli_mode
+  StrCpy $R0 $Params 6
+  StrCmp $R0 "--cli " cli_mode
+  StrCmp $Params "cli" cli_alias
+  StrCpy $R0 $Params 4
+  StrCmp $R0 "cli " cli_alias
   Exec '"$INSTDIR\OpenSTV.exe" $Params'
   Return
 

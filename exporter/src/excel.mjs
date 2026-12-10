@@ -91,7 +91,7 @@ function addInfo(ws, model, t, lang, thresholds, report) {
   rows.push([t("report.info.notice"), noticeText(model, lang) || "—"]);
   if (report.workInfo) {
     rows.push(
-      [t("report.info.computedLoss"), fl.computedDb == null ? "—" : +fl.computedDb.toFixed(3)],
+      [t(fl.computedIncomplete ? "report.info.computedLossIncomplete" : "report.info.computedLoss"), fl.computedDb == null ? "-" : +fl.computedDb.toFixed(3)],
       [t("report.info.endLoss"), fl.endEventLossDb == null || fl.endEventLossDb === 0
         ? "—"
         : +fl.endEventLossDb.toFixed(3)],

@@ -38,23 +38,36 @@ function toRawChecked(distanceM, toRaw, rangeRaw, t) {
   return raw;
 }
 
-function applyFields(ev, payload, toDb1000) {
-  if (payload.spliceLossDb !== undefined) ev.spliceLossDb = toDb1000(payload.spliceLossDb);
-  if (payload.reflectionLossDb !== undefined) ev.reflectionLossDb = toDb1000(payload.reflectionLossDb);
-  if (payload.slopeDbPerKm !== undefined) ev.slopeDbPerKm = toDb1000(payload.slopeDbPerKm);
+function applyFields(ev, payload, toDb1000, t) {
+  for (const [key, field] of [
+    ["spliceLossDb", "api.event.lossNumber"],
+    ["reflectionLossDb", "api.event.lossNumber"],
+    ["slopeDbPerKm", "api.event.lossNumber"],
+  ]) {
+    if (payload[key] === undefined) continue;
+    const value = Number(payload[key]);
+    if (!Number.isFinite(value)) throw new SorError(t(field));
+    ev[key] = toDb1000(value);
+  }
   if (payload.comment !== undefined) ev.comment = String(payload.comment ?? "");
   if (payload.type === "reflection") ev.typeRaw = "1FFFFFLS";
   else if (payload.type === "loss") ev.typeRaw = "0FFFFFLS";
 }
 
 export function addEvent(events, payload, { toRaw, rangeRaw, toDb1000, lang = "ru" }) {
-  const raw = toRawChecked(payload.distanceM, toRaw, rangeRaw, translator(lang));
-  const refl = Number(payload.reflectionLossDb) || 0;
+  const t = translator(lang);
+  const raw = toRawChecked(payload.distanceM, toRaw, rangeRaw, t);
+  for (const key of ["spliceLossDb", "reflectionLossDb", "slopeDbPerKm"]) {
+    if (payload[key] !== undefined && !Number.isFinite(Number(payload[key]))) {
+      throw new SorError(t("api.event.lossNumber"));
+    }
+  }
+  const refl = payload.reflectionLossDb === undefined ? 0 : Number(payload.reflectionLossDb);
   events.push({
     number: events.length + 1,
     distanceRaw: raw,
-    slopeDbPerKm: toDb1000(payload.slopeDbPerKm || 0),
-    spliceLossDb: toDb1000(payload.spliceLossDb || 0),
+    slopeDbPerKm: toDb1000(payload.slopeDbPerKm ?? 0),
+    spliceLossDb: toDb1000(payload.spliceLossDb ?? 0),
     reflectionLossDb: toDb1000(refl),
     typeRaw: payload.type === "reflection" || refl < 0 ? "1FFFFFLS" : "0FFFFFLS",
     comment: String(payload.comment ?? ""),
@@ -82,7 +95,7 @@ export function updateEvent(events, index, payload, { toRaw, rangeRaw, toDb1000,
     ev.distanceRaw = toRawChecked(payload.distanceM, toRaw, rangeRaw, t);
     geometryChanged = true;
   }
-  applyFields(ev, payload, toDb1000);
+  applyFields(ev, payload, toDb1000, t);
   return { events, geometryChanged };
 }
 

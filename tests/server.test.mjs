@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startGui } from "../exporter/src/gui.mjs";
 import { parseSor } from "../exporter/src/sor.mjs";
@@ -279,8 +279,9 @@ test("trace results never overwrite a previous file or leave the chosen folder",
   const firstBytes = readFileSync(firstOut);
 
   const second = await post("/api/crop", trip);
-  assert.equal(second.status, 400);
-  assert.match((await second.json()).error, /уже существует/);
+  assert.equal(second.status, 200, "a repeat gets a new name instead of an error");
+  const secondOut = (await second.json()).out;
+  assert.notEqual(resolve(secondOut), resolve(firstOut));
   assert.equal(Buffer.compare(readFileSync(firstOut), firstBytes), 0, "the first result is left alone");
   assert.equal(Buffer.compare(readFileSync(source), original), 0, "the source is left alone");
 

@@ -1,6 +1,6 @@
 // Normalize a parsed SOR into a report-friendly model.
 import { summarize } from "./sor.mjs";
-import { fiberComputedLossDb, fiberLengthM } from "./fiber.mjs";
+import { fiberComputedLoss, fiberLengthM } from "./fiber.mjs";
 
 export function toModel(sor, name = "") {
   const s = summarize(sor, name);
@@ -66,6 +66,8 @@ export function toModel(sor, name = "") {
     trace: sor.data ? Array.from(sor.data.points) : [],
   };
   model.fiberLengthM = fiberLengthM(model);
-  model.fiberComputedLossDb = fiberComputedLossDb(model);
+  const computed = fiberComputedLoss(model);
+  model.fiberComputedLossDb = computed.db;
+  model.fiberComputedLossIncomplete = computed.incomplete;
   return model;
 }

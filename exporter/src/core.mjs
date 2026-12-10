@@ -13,21 +13,28 @@ import { checksumRecalculatedText } from "./format.mjs";
 
 export const SOR_EXT = new Set([".sor", ".msor", ".csor", ".trc"]);
 
-export function collect(paths, { recursive = true } = {}) {
+export function collect(
+  paths,
+  { recursive = true, stat = statSync, readdir = readdirSync, joinPath = join } = {},
+) {
   const out = [];
   for (const p of paths) {
     const abs = resolve(p);
     let st;
     try {
-      st = statSync(abs);
+      st = stat(abs);
     } catch {
       continue;
     }
     if (st.isDirectory()) {
-      for (const entry of readdirSync(abs, { withFileTypes: true })) {
-        const full = join(abs, entry.name);
+      for (const entry of readdir(abs, { withFileTypes: true })) {
+        const full = joinPath(abs, entry.name);
         if (entry.isDirectory()) {
-          if (recursive) out.push(...collect([full], { recursive }));
+          if (recursive) {
+            // A recursive spread would overflow the stack on a folder with
+            // hundreds of thousands of files; append one by one.
+            for (const file of collect([full], { recursive, stat, readdir, joinPath })) out.push(file);
+          }
         } else if (SOR_EXT.has(extname(entry.name).toLowerCase())) {
           out.push(full);
         }

@@ -22,7 +22,7 @@ import { toModel } from "./model.mjs";
 import { readTraceData, readTraceEvents, rewriteSor, updateSor } from "./writer.mjs";
 import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, updateEvent } from "./events.mjs";
 import { rankBackCandidates } from "./bidir.mjs";
-import { allowPath, isAllowed } from "./paths.mjs";
+import { allowPath, isAllowed, writeFileExclusive } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
 import { summaryNotRecalculated } from "./notices.mjs";
 import { normalizeThresholds } from "./thresholds.mjs";
@@ -71,15 +71,18 @@ function denyPath(res, t) {
   return false;
 }
 
-function readJson(req, t) {
+function readJson(req, t, maxBytes = MAX_REQUEST_BYTES) {
   return new Promise((resolvePromise, reject) => {
     let size = 0;
     const chunks = [];
     req.on("data", (c) => {
       size += c.length;
-      if (size > MAX_REQUEST_BYTES) {
-        reject(new Error(t("api.requestTooLarge")));
-        req.destroy();
+      if (size > maxBytes) {
+        const err = new Error(t("api.requestTooLarge"));
+        err.status = 413;
+        req.removeAllListeners("data");
+        req.resume();
+        reject(err);
         return;
       }
       chunks.push(c);
@@ -195,7 +198,7 @@ function downsample(points, resolutionM, maxBuckets = 1600) {
 
 // Keep repeated edits from piling up suffixes: a_edit -> a_crop, not a_edit_crop.
 function sourceStem(file) {
-  return basename(file, extname(file)).replace(/_(edit|edit2|crop|smooth|events)$/i, "");
+  return basename(file, extname(file)).replace(/_(edit|edit2|crop|smooth|events|visual)$/i, "");
 }
 
 // File dialogs: the Electron shell injects native dialog functions; without
@@ -396,7 +399,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/profile") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const kind = body.name === "settings" ? "settings" : body.name === "registries" ? "registries" : null;
     if (!kind) return sendJson(res, 400, { error: t("api.profileBadName") });
     if (!body.data || typeof body.data !== "object" || Array.isArray(body.data)) {
@@ -411,7 +414,7 @@ async function handle(req, res, opts = {}) {
   if (req.method === "POST" && url.pathname === "/api/keep-previous") {
     const marker = keepPreviousFile();
     if (!marker) return sendJson(res, 400, { error: t("api.noLauncher") });
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     try {
       if (body.keep === true) {
         mkdirSync(dirname(marker), { recursive: true });
@@ -429,7 +432,7 @@ async function handle(req, res, opts = {}) {
   // browser-only preference would leave Excel, CSV and protocols in the old
   // language. The choice is stored next to the instance files.
   if (req.method === "POST" && url.pathname === "/api/lang") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const next = normalizeLang(body.lang);
     if (!next) return sendJson(res, 400, { error: t("api.badLang", { lang: String(body.lang ?? "") }) });
     runtime.lang = next;
@@ -458,7 +461,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/scan") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const picked = Array.isArray(body.files) ? body.files.map((f) => resolve(String(f))).filter(Boolean) : [];
     let files;
     let base;
@@ -474,6 +477,9 @@ async function handle(req, res, opts = {}) {
         // a missing path is reported below as a parse error
       }
       base = picked.length === 1 && firstIsDir ? resolve(picked[0]) : dirname(picked[0]);
+      // A dropped file is an explicit choice of its folder too: a later edit
+      // without outDir writes next to the source, which is what the user sees.
+      allowPath(opts.allowed, base);
     } else {
       // Policy: a folder typed into the interface is an explicit user choice,
       // the same as picking it in the dialog. Only that folder is added to the
@@ -538,7 +544,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/export") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const files = Array.isArray(body.files) ? body.files.map(String) : [];
     if (files.length === 0) return sendJson(res, 400, { error: t("api.noFilesSelected") });
     if (tooManyFiles(res, files, t)) return;
@@ -573,7 +579,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/transform") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const files = Array.isArray(body.files) ? body.files.map(String) : [];
     if (files.length === 0) return sendJson(res, 400, { error: t("api.noFilesSelected") });
     if (tooManyFiles(res, files, t)) return;
@@ -620,7 +626,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/trace") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const file = String(body.file ?? "").trim();
     if (!file) return sendJson(res, 400, { error: t("api.noFile") });
     if (!isAllowed(opts.allowed, file)) return denyPath(res, t);
@@ -632,7 +638,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/bidir") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const file = String(body.file ?? "").trim();
     let backFile = String(body.backFile ?? "").trim();
     if (!file) return sendJson(res, 400, { error: t("api.noFrontTrace") });
@@ -686,13 +692,20 @@ async function handle(req, res, opts = {}) {
           }
         }
         const matched = best && bestDiff <= tol ? best : null;
+        const forwardLoss = f.spliceLossDb;
+        const backwardLoss = matched ? matched.spliceLossDb : null;
         return {
           number: f.number,
           distanceM: f.distanceM,
           mirrored: matched ? bestMirrored : null,
-          forwardLossDb: f.spliceLossDb,
-          backwardLossDb: matched ? matched.spliceLossDb : null,
-          averageLossDb: matched ? Number(((f.spliceLossDb + matched.spliceLossDb) / 2).toFixed(3)) : null,
+          forwardLossDb: forwardLoss,
+          backwardLossDb: backwardLoss,
+          // An average is meaningful only when both directions carry a value:
+          // 32700 in one file means "not set", and treating it as zero would
+          // invent a loss on the balanced link.
+          averageLossDb: forwardLoss != null && backwardLoss != null
+            ? Number(((forwardLoss + backwardLoss) / 2).toFixed(3))
+            : null,
           forwardReflectionDb: f.reflectionLossDb,
           backwardReflectionDb: matched ? matched.reflectionLossDb : null,
           comment: f.comment,
@@ -713,7 +726,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/edit") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const requested = String(body.file ?? "").trim();
     if (!requested) return sendJson(res, 400, { error: t("api.noFile") });
     const file = resolve(requested);
@@ -771,10 +784,10 @@ async function handle(req, res, opts = {}) {
       return sendJson(res, 400, { error: t("api.cantCreateFolder", { error: e.message }) });
     }
     const stem = sourceStem(file);
-    let target = join(outDir, `${stem}_edit.sor`);
-    if (resolve(target) === file) target = join(outDir, `${stem}_edit2.sor`);
+    let target;
     try {
-      writeNewFile(target, out, lang);
+      mkdirSync(outDir, { recursive: true });
+      target = writeFileExclusive(join(outDir, `${stem}_edit.sor`), out);
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
     }
@@ -787,7 +800,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/reveal") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const requested = String(body.file ?? "").trim();
     if (!requested) return sendJson(res, 400, { error: t("api.noFile") });
     const file = resolve(requested);
@@ -807,7 +820,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/crop") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     if (!String(body.file ?? "").trim()) return sendJson(res, 400, { error: t("api.noFile") });
     const file = resolve(String(body.file).trim());
     if (!isAllowed(opts.allowed, file)) return denyPath(res, t);
@@ -889,11 +902,13 @@ async function handle(req, res, opts = {}) {
 
     const outDir = String(body.outDir ?? "").trim() ? resolve(String(body.outDir).trim()) : dirname(file);
     if (!isAllowed(opts.allowed, outDir)) return denyPath(res, t);
-    mkdirSync(outDir, { recursive: true });
     const stem = sourceStem(file);
-    const target = join(outDir, `${stem}_crop.sor`);
+    let target;
     try {
-      writeNewFile(target, out, lang);
+      mkdirSync(outDir, { recursive: true });
+      // A second crop keeps both results: the name gets _2, _3, ... An existing
+      // symbolic link is refused by writeFileExclusive.
+      target = writeFileExclusive(join(outDir, `${stem}_crop.sor`), out);
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
     }
@@ -909,7 +924,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/denoise") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const requested = String(body.file ?? "").trim();
     if (!requested) return sendJson(res, 400, { error: t("api.noFile") });
     const file = resolve(requested);
@@ -969,11 +984,11 @@ async function handle(req, res, opts = {}) {
     }
     const outDir = String(body.outDir ?? "").trim() ? resolve(String(body.outDir).trim()) : dirname(file);
     if (!isAllowed(opts.allowed, outDir)) return denyPath(res, t);
-    mkdirSync(outDir, { recursive: true });
     const stem = sourceStem(file);
-    const target = join(outDir, `${stem}_smooth.sor`);
+    let target;
     try {
-      writeNewFile(target, out, lang);
+      mkdirSync(outDir, { recursive: true });
+      target = writeFileExclusive(join(outDir, `${stem}_smooth.sor`), out);
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
     }
@@ -989,7 +1004,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/event") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const requested = String(body.file ?? "").trim();
     if (!requested) return sendJson(res, 400, { error: t("api.noFile") });
     const file = resolve(requested);
@@ -1029,7 +1044,9 @@ async function handle(req, res, opts = {}) {
       if (action === "add") {
         geometryChanged = addEvent(events, payload, { toRaw, rangeRaw, toDb1000, lang }).geometryChanged;
       } else if (action === "delete") {
-        geometryChanged = deleteEvent(events, body.index, lang).geometryChanged;
+        const r = deleteEvent(events, body.index, lang);
+        events = r.events;
+        geometryChanged = r.geometryChanged;
       } else if (action === "update") {
         geometryChanged = updateEvent(events, body.index, payload, { toRaw, rangeRaw, toDb1000, lang }).geometryChanged;
       } else {
@@ -1055,11 +1072,11 @@ async function handle(req, res, opts = {}) {
     }
     const outDir = String(body.outDir ?? "").trim() ? resolve(String(body.outDir).trim()) : dirname(file);
     if (!isAllowed(opts.allowed, outDir)) return denyPath(res, t);
-    mkdirSync(outDir, { recursive: true });
     const stem = sourceStem(file);
-    const target = join(outDir, `${stem}_events.sor`);
+    let target;
     try {
-      writeNewFile(target, out, lang);
+      mkdirSync(outDir, { recursive: true });
+      target = writeFileExclusive(join(outDir, `${stem}_events.sor`), out);
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
     }
@@ -1074,7 +1091,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/span") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const files = Array.isArray(body.files) ? body.files.map(String) : [];
     if (files.length === 0) return sendJson(res, 400, { error: t("api.noFilesSelected") });
     if (tooManyFiles(res, files, t)) return;
@@ -1092,7 +1109,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/protocol") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const files = Array.isArray(body.files) ? body.files.map(String) : [];
     if (files.length === 0) return sendJson(res, 400, { error: t("api.noFilesSelected") });
     if (tooManyFiles(res, files, t)) return;
@@ -1122,7 +1139,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/create") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const outDir = String(body.outDir ?? "").trim();
     if (!outDir) return sendJson(res, 400, { error: t("api.noOutDir") });
     if (!isAllowed(opts.allowed, outDir)) return denyPath(res, t);
@@ -1134,17 +1151,24 @@ async function handle(req, res, opts = {}) {
     if (points < 250 || points > 200000) {
       return sendJson(res, 400, { error: t("api.pointsInvalid") });
     }
-    const events = Array.isArray(body.events)
-      ? body.events
-          .filter((e) => e && isFinite(Number(e.distanceM)))
-          .map((e) => ({
-            distanceM: Math.max(0, Number(e.distanceM)),
-            spliceLossDb: Number(e.spliceLossDb) || 0,
-            reflectionLossDb: Number(e.reflectionLossDb) || 0,
-            slopeDbPerKm: Number(e.slopeDbPerKm) || 0,
-            comment: String(e.comment ?? ""),
-          }))
-      : [];
+    const rawEvents = Array.isArray(body.events) ? body.events : [];
+    for (const e of rawEvents) {
+      if (!e || !Number.isFinite(Number(e.distanceM)) || Number(e.distanceM) < 0) {
+        return sendJson(res, 400, { error: t("api.event.distance") });
+      }
+      for (const key of ["spliceLossDb", "reflectionLossDb", "slopeDbPerKm"]) {
+        if (e[key] !== undefined && !Number.isFinite(Number(e[key]))) {
+          return sendJson(res, 400, { error: t("api.event.lossNumber") });
+        }
+      }
+    }
+    const events = rawEvents.map((e) => ({
+      distanceM: Math.max(0, Number(e.distanceM)),
+      spliceLossDb: Number(e.spliceLossDb) || 0,
+      reflectionLossDb: Number(e.reflectionLossDb) || 0,
+      slopeDbPerKm: Number(e.slopeDbPerKm) || 0,
+      comment: String(e.comment ?? ""),
+    }));
     const bad = events.find((e) => e.distanceM > rangeM);
     if (bad) return sendJson(res, 400, { error: t("api.eventOutside", { km: (bad.distanceM / 1000).toFixed(3) }) });
 
@@ -1193,7 +1217,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/measure") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const files = Array.isArray(body.files) ? body.files.map(String) : [];
     if (files.length === 0) return sendJson(res, 400, { error: t("api.noFilesSelected") });
     if (tooManyFiles(res, files, t)) return;
@@ -1213,7 +1237,11 @@ async function handle(req, res, opts = {}) {
       return sendJson(res, 400, { error: t("api.noMeasureParam") });
     }
 
-    mkdirSync(resolve(outDir), { recursive: true });
+    try {
+      mkdirSync(resolve(outDir), { recursive: true });
+    } catch (e) {
+      return sendJson(res, 400, { error: t("api.cantCreateFolder", { error: e.message }) });
+    }
     const written = [];
     const errors = [];
     const warnings = [];
@@ -1247,7 +1275,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/setpoint") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const requested = String(body.file ?? "").trim();
     if (!requested) return sendJson(res, 400, { error: t("api.noFile") });
     const file = resolve(requested);
@@ -1289,17 +1317,22 @@ async function handle(req, res, opts = {}) {
     }
     if (!changed) return sendJson(res, 400, { error: t("api.pointsOutside") });
 
-    const out = rewriteSor(buf, {
-      data: { ...data, raw },
-      mark: { version: VERSION, date: new Date().toISOString(), operations: "правка графика" },
-    });
+    let out;
+    try {
+      out = rewriteSor(buf, {
+        data: { ...data, raw },
+        mark: { version: VERSION, date: new Date().toISOString(), operations: "правка графика" },
+      });
+    } catch (e) {
+      return sendJson(res, 400, { error: t("api.cantRebuild", { error: e.message }) });
+    }
     const outDir = String(body.outDir ?? "").trim() ? resolve(String(body.outDir).trim()) : dirname(file);
     if (!isAllowed(opts.allowed, outDir)) return denyPath(res, t);
-    mkdirSync(outDir, { recursive: true });
     const stem = sourceStem(file);
-    const target = join(outDir, `${stem}_visual.sor`);
+    let target;
     try {
-      writeNewFile(target, out, lang);
+      mkdirSync(outDir, { recursive: true });
+      target = writeFileExclusive(join(outDir, `${stem}_visual.sor`), out);
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
     }
@@ -1312,7 +1345,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/logo") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const file = String(body.file ?? "").trim();
     if (!file) return sendJson(res, 400, { error: t("api.noFile") });
     if (!isAllowed(opts.allowed, file)) return denyPath(res, t);
@@ -1330,7 +1363,7 @@ async function handle(req, res, opts = {}) {
   }
 
   if (req.method === "POST" && url.pathname === "/api/screenshot") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const out = String(body.out ?? "").trim();
     if (!out) return sendJson(res, 400, { error: t("api.noOutFile") });
     if (!isAllowed(opts.allowed, dirname(resolve(out)))) return denyPath(res, t);
@@ -1340,15 +1373,15 @@ async function handle(req, res, opts = {}) {
     if (buf.length > 16 * 1024 * 1024) return sendJson(res, 400, { error: t("api.pngTooLarge") });
     try {
       mkdirSync(dirname(resolve(out)), { recursive: true });
-      writeFileSync(resolve(out), buf);
+      const written = writeFileExclusive(resolve(out), buf);
+      return sendJson(res, 200, { out: written, bytes: buf.length });
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
     }
-    return sendJson(res, 200, { out: resolve(out), bytes: buf.length });
   }
 
   if (req.method === "POST" && url.pathname === "/api/registries") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const out = String(body.out ?? "").trim();
     if (!out) return sendJson(res, 400, { error: t("api.noOutFile") });
     if (!isAllowed(opts.allowed, dirname(resolve(out)))) return denyPath(res, t);
@@ -1364,15 +1397,15 @@ async function handle(req, res, opts = {}) {
     const buf = Buffer.from(JSON.stringify(parsed, null, 2) + "\n", "utf8");
     try {
       mkdirSync(dirname(resolve(out)), { recursive: true });
-      writeFileSync(resolve(out), buf);
+      const written = writeFileExclusive(resolve(out), buf);
+      return sendJson(res, 200, { out: written, bytes: buf.length });
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantWrite", { error: e.message }) });
     }
-    return sendJson(res, 200, { out: resolve(out), bytes: buf.length });
   }
 
   if (req.method === "POST" && url.pathname === "/api/browse") {
-    const body = await readJson(req, t);
+    const body = await readJson(req, t, runtime.maxRequestBytes);
     const kind = body.kind === "save" ? "save" : body.kind === "open" ? "open" : body.kind === "files" ? "files" : body.kind === "image" ? "image" : "dir";
     const title = String(body.title ?? t(kind === "save" ? "api.browse.save" : kind === "files" ? "api.browse.files" : kind === "open" ? "api.browse.open" : kind === "image" ? "api.browse.image" : "api.browse.dir"));
     const initial = String(body.default ?? "");
@@ -1431,6 +1464,7 @@ export function startGui({
   lang,
   profileDir = stateDir(),
   langFile,
+  maxRequestBytes = MAX_REQUEST_BYTES,
 } = {}) {
   const secret = token || randomBytes(16).toString("hex");
   const allowed = new Set();
@@ -1448,11 +1482,11 @@ export function startGui({
     }
   }
   if (!initialLang) initialLang = detectLang();
-  const runtime = { lang: initialLang, langFile: langPath, profileDir };
+  const runtime = { lang: initialLang, langFile: langPath, profileDir, maxRequestBytes };
   const server = createServer((req, res) => {
     handle(req, res, { onQuit, token: secret, allowed, dialogs, runtime }).catch((e) => {
       try {
-        sendJson(res, 500, { error: e?.message ?? String(e) });
+        sendJson(res, e?.status || 500, { error: e?.message ?? String(e) });
       } catch {
         res.destroy();
       }

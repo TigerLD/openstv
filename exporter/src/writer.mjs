@@ -136,8 +136,6 @@ function patchFxd(data, { timestamp, ior, pulseNs, averagingTimeS }) {
   return d;
 }
 
-const GEN_STRING_FIELDS = ["cableId", "fiberId", "locationA", "locationB", "cableCodeFiberType", "operator", "comment"];
-
 // SupParams is a fixed list of NUL-terminated strings. The "other" field is a
 // free-form place for tool remarks; the original text is always kept and the
 // new remark is appended, never substituted.

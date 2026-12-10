@@ -94,7 +94,10 @@ test("CSV: значение с = в начале экранируется", () =
 });
 
 // ---------- протокол (то, что ещё не исправлено) ----------
-const linkModel = () => toModel(parseSor(createSor({ rangeM: 5000, points: 5000, slopeDbPerKm: 0.35, noiseDb: 0, events: [{ distanceM: 3000, spliceLossDb: 0.1, reflectionLossDb: -45 }] })), "t.sor");
+// `endEvent: false` keeps the generator from adding the far-end reflection, so
+// this test still checks that the protocol uses the end event (3 km) and not
+// the 5 km data window.
+const linkModel = () => toModel(parseSor(createSor({ rangeM: 5000, points: 5000, slopeDbPerKm: 0.35, noiseDb: 0, endEvent: false, events: [{ distanceM: 3000, spliceLossDb: 0.1, reflectionLossDb: -45 }] })), "t.sor");
 const firstRow = (html) => [...html.match(/<tbody><tr>([\s\S]*?)<\/tr>/)[1].matchAll(/<td>([^<]*)<\/td>/g)].map((m) => m[1]);
 
 test("протокол: длина = положение конца волокна, а не длина окна данных", () => {

@@ -35,20 +35,32 @@ export function fiberLengthM(model) {
 // the fibre attenuation of each span. The slope stored on an event describes
 // the span that FOLLOWS it (up to the next event), so the span uses the
 // previous event's slope. The launch connector at the origin is excluded.
-export function fiberComputedLossDb(model) {
+export function fiberComputedLoss(model) {
   const end = fiberEndEvent(model);
-  if (!end) return null;
+  if (!end) return { db: null, incomplete: false };
   const events = sortedEvents(model).filter((e) => e.distanceM <= end.distanceM + 1e-6);
   let total = 0;
+  let incomplete = false;
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
-    if (event.distanceM > 1) total += Number(event.spliceLossDb) || 0;
+    if (event.distanceM > 1) {
+      if (event.spliceLossDb == null) incomplete = true;
+      else total += Number(event.spliceLossDb) || 0;
+    }
     const next = events[i + 1];
-    if (!next || event.slopeDbPerKm == null) continue;
+    if (!next) continue;
+    if (event.slopeDbPerKm == null) {
+      if (next.distanceM > event.distanceM) incomplete = true;
+      continue;
+    }
     const lengthKm = Math.max(0, next.distanceM - event.distanceM) / 1000;
     total += event.slopeDbPerKm * lengthKm;
   }
-  return Number(total.toFixed(6));
+  return { db: Number(total.toFixed(6)), incomplete };
+}
+
+export function fiberComputedLossDb(model) {
+  return fiberComputedLoss(model).db;
 }
 
 export function instrumentLossDb(model) {
@@ -81,7 +93,9 @@ function endEventLossChoice(value) {
 // one. The other value is printed next to it.
 export function fiberLoss(model, opts = {}) {
   const lengthM = fiberLengthM(model);
-  const computedDb = fiberComputedLossDb(model);
+  const computed = fiberComputedLoss(model);
+  const computedDb = computed.db;
+  const computedIncomplete = computed.incomplete;
   const endDb = endEventLossDb(model);
   const computedWithoutEndDb =
     computedDb == null ? null : Number((computedDb - (endDb ?? 0)).toFixed(6));
@@ -102,6 +116,7 @@ export function fiberLoss(model, opts = {}) {
     lengthM,
     endEvent: fiberEndEvent(model),
     computedDb,
+    computedIncomplete,
     computedWithoutEndDb,
     endEventLossDb: endDb,
     endEventLossChoice: choice,

@@ -7,7 +7,7 @@
 //   OpenSTV export  --out report.xlsx <files-or-dirs...>
 //   OpenSTV csv     --out events.csv  <files-or-dirs...>
 //   OpenSTV transform --out-dir out <files-or-dirs...> [options]
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { isSea } from "node:sea";
 import {
@@ -19,8 +19,9 @@ import {
   transformFiles,
 } from "./src/core.mjs";
 import { openBrowserUrl, startGui } from "./src/gui.mjs";
-import { instanceFiles } from "./src/instance.mjs";
-import { checksumStateText, integrityText } from "./src/format.mjs";
+import { instanceFiles, writePrivateFile } from "./src/instance.mjs";
+import { parseArgs } from "./src/args.mjs";
+import { checksumStateText, integrityText, numberOrDash } from "./src/format.mjs";
 import { CHART_HINT_TRACES } from "./src/excel.mjs";
 import { translator } from "./src/i18n.mjs";
 
@@ -83,41 +84,20 @@ function fatal(msg, code = 2) {
   process.exit(code);
 }
 
-function parseArgs(argv) {
-  const positional = [];
-  const flags = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "-h" || a === "-?" || a === "/?") {
-      flags.help = true;
-      continue;
-    }
-    if (a.startsWith("--")) {
-      const key = a.slice(2);
-      const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith("--")) {
-        flags[key] = next;
-        i++;
-      } else flags[key] = true;
-    } else positional.push(a);
-  }
-  return { positional, flags };
-}
-
 function printInspect(models) {
   const t = translator("ru");
   for (const m of models) {
     console.log("=".repeat(72));
     console.log(`${m.file}  (${m.format})`);
     console.log(`  дата: ${m.date.toISOString()}  λ=${m.wavelengthNm} нм  импульс=${m.pulseNs.join("/")} нс`);
-    console.log(`  точек: ${m.points}  длина: ${(m.rangeM / 1000).toFixed(3)} км  разрешение: ${m.resolutionM.toFixed(3)} м  n=${m.ior}`);
+    console.log(`  точек: ${m.points}  длина: ${(m.rangeM / 1000).toFixed(3)} км  разрешение: ${m.resolutionM.toFixed(3)} м  n=${Number(m.ior).toFixed(5)}`);
     console.log(`  кабель: ${m.gen.cableId}  волокно: ${m.gen.fiberId}  оператор: ${m.gen.operator}`);
     console.log(`  прибор: ${m.sup.otdr}  S/N: ${m.sup.otdrSerial}  ПО: ${m.sup.software}  ${checksumStateText(m.checksumState, t)}`);
     console.log(`  целостность: ${integrityText(m.integrity, t)}`);
     for (const e of m.events) {
       console.log(
-        `   #${e.number}  ${(e.distanceM / 1000).toFixed(6)} км  потери ${e.spliceLossDb.toFixed(3)} дБ  ` +
-        `отраж. ${e.reflectionLossDb.toFixed(3)} дБ  наклон ${e.slopeDbPerKm.toFixed(3)} дБ/км  ${e.type}`
+        `   #${e.number}  ${(e.distanceM / 1000).toFixed(6)} км  потери ${numberOrDash(e.spliceLossDb)} дБ  ` +
+        `отраж. ${numberOrDash(e.reflectionLossDb)} дБ  наклон ${numberOrDash(e.slopeDbPerKm)} дБ/км  ${e.type}`
       );
     }
   }
@@ -205,8 +185,8 @@ async function cmdGui(flags) {
 
   const { url, token } = await startGui({ port, openBrowser: flags["no-browser"] !== true });
   try {
-    writeFileSync(PORT_FILE, String(new URL(url).port), "utf8");
-    writeFileSync(TOKEN_FILE, token, "utf8");
+    writePrivateFile(PORT_FILE, String(new URL(url).port));
+    writePrivateFile(TOKEN_FILE, token);
   } catch {
     // Not critical: only affects reuse of a running instance.
   }

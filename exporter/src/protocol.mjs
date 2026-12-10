@@ -167,7 +167,9 @@ ${traceSvg(m, t)}
       parts.push(t("report.protocol.lossValue.instrument", { value: r.instrumentDb.toFixed(3) }));
     }
     if (r.computedDb != null) {
-      parts.push(t("report.protocol.lossValue.computed", { value: r.computedDb.toFixed(3) }));
+      parts.push(t(r.computedIncomplete
+        ? "report.protocol.lossValue.computedIncomplete"
+        : "report.protocol.lossValue.computed", { value: r.computedDb.toFixed(3) }));
     }
     if (r.endEventLossDb != null && r.endEventLossDb !== 0) {
       const choice =

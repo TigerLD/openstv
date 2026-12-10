@@ -115,7 +115,8 @@ Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-
 - The local API validates paths fail-closed: dangling and cyclic symlinks, as
   well as a path through a regular file, are not allowed. Reports (Excel, CSV,
   HTML, SOR) are created exclusively (`wx`) and never overwrite an existing
-  file: on a name clash `_2`, `_3`, … is appended.
+  file: on a name clash `_2`, `_3`, … is appended; a symlink target is refused
+  and nothing is written outside the allowed folder.
 - The value `32767` (`i16` saturation) in event loss and slope is treated as
   "not set" together with `32700`; an incomplete row in a block is no longer
   lost silently — it is reported in the parse `warnings`.

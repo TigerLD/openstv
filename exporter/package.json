@@ -10,7 +10,8 @@
     "inspect": "node cli.mjs inspect",
     "export": "node cli.mjs export",
     "csv": "node cli.mjs csv",
-    "transform": "node cli.mjs transform"
+    "transform": "node cli.mjs transform",
+    "lint": "eslint ."
   },
   "dependencies": {
     "exceljs": "^4.4.0"
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
     "postject": "^1.0.0-alpha.6"
   }
 }

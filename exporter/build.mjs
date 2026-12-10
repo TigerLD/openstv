@@ -28,7 +28,10 @@ await build({
   bundle: true,
   platform: "node",
   format: "cjs",
-  target: "node24",
+  // Both bundles target Node 22: that is the runtime embedded in Electron 45.
+  // The SEA build runs on the system Node 24, and Node 22 syntax output is
+  // valid there, so one target keeps the two builds consistent.
+  target: "node22",
   outfile: bundlePath,
   legalComments: "none",
   // unzipper lazily requires the optional AWS SDK inside its S3 helper. The

@@ -25,13 +25,25 @@ export const CRC_VARIANTS = Object.freeze({
 // (FiberCloud FC3200). It is checked before the variants and is not a mismatch.
 export const CHECKSUM_NOT_WRITTEN = "not-written";
 
+// A 256-entry table keeps the hot loop to one lookup per byte: full files are
+// re-read for every variant when a trace is opened, so the bit-by-bit loop was
+// measurable on 50 km traces. The polynomial and result are unchanged.
+const CRC16_TABLE = (() => {
+  const table = new Uint16Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n << 8;
+    for (let i = 0; i < 8; i++) {
+      c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff;
+    }
+    table[n] = c;
+  }
+  return table;
+})();
+
 export function crc16(buf, init = 0xffff) {
   let crc = init & 0xffff;
   for (const b of buf) {
-    crc ^= b << 8;
-    for (let i = 0; i < 8; i++) {
-      crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
-    }
+    crc = ((crc << 8) ^ CRC16_TABLE[((crc >>> 8) ^ b) & 0xff]) & 0xffff;
   }
   return crc;
 }
@@ -42,11 +54,14 @@ export function crc16ccitt(buf) {
 }
 
 // Name of the variant whose CRC matches `stored`, CHECKSUM_NOT_WRITTEN for a
-// zero field, or null when no known variant reproduces the value.
-export function detectChecksumVariant(buf, cksum, stored) {
+// zero field, or null when no known variant reproduces the value. `variants`
+// lets the caller pass values it already computed instead of reading the file
+// once more for every variant.
+export function detectChecksumVariant(buf, cksum, stored, variants = null) {
   if (stored === 0) return CHECKSUM_NOT_WRITTEN;
   for (const variant of Object.keys(CRC_VARIANTS)) {
-    if (crcVariantValue(buf, cksum, variant) === stored) return variant;
+    const value = variants?.[variant] ?? crcVariantValue(buf, cksum, variant);
+    if (value === stored) return variant;
   }
   return null;
 }

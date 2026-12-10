@@ -20,7 +20,14 @@ jobs:
           cache: npm
           cache-dependency-path: exporter/package-lock.json
       - run: npm ci --prefix exporter --ignore-scripts --no-audit --no-fund
+      - run: npm run lint --prefix exporter
       - run: npm audit --prefix exporter --omit=dev --audit-level=high
+      # Moderate advisories in transitive dependencies are reported but do not
+      # fail the build: they often have no fix in the current tree. The summary
+      # stays visible in the job log and as a GitHub annotation.
+      - name: Audit moderate advisories (non-blocking)
+        shell: bash
+        run: npm audit --prefix exporter --omit=dev --audit-level=moderate || echo "::warning::moderate npm advisories found (non-blocking)"
       - run: node tests/make-fixtures.mjs
       # Public Bellcore 1.0 traces for the v1 reader. They are GPL-3.0, so they
       # are downloaded on CI instead of being committed; locally the test skips
