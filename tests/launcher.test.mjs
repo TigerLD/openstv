@@ -71,7 +71,9 @@ const installRoot = root ? join(root, "OpenSTV") : null;
 const launcher = root ? join(root, "OpenSTV-launcher.exe") : null;
 
 function prepare() {
-  rmSync(installRoot, { recursive: true, force: true });
+  // The launcher starts a stand-in process; on Windows its image can still be
+  // mapped for a moment, so removal gets a few retries instead of failing.
+  rmSync(installRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   mkdirSync(installRoot, { recursive: true });
 }
 

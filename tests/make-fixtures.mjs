@@ -18,6 +18,10 @@ const base = {
   fiberId: "1",
   operator: "Test Operator",
   comment: "Generated fixture",
+  // The fixtures keep their historical event lists exactly: tests assert event
+  // counts and the far end at 500 m. Normal creation adds the far-end event;
+  // these three files opt out so the suite checks the intended shape.
+  endEvent: false,
 };
 
 const fixtures = [
