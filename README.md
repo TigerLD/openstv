@@ -322,13 +322,13 @@ OTDR-трасс: Excel-отчёты по одной или всем трасса
 `OpenSTV-cli.exe` больше не нужен. Standalone SEA-сборка для браузера остаётся
 в `exporter/build.mjs` для самостоятельной сборки и в релиз не входит.
 
-Контрольные суммы собранной версии 1.7.0 (SHA-256):
+Контрольные суммы собранной версии 1.7.1 (SHA-256):
 
 | Файл | Размер | SHA-256 |
 |---|---|---|
-| `OpenSTV-1.7.1-win64.exe` | 112 431 837 | `2A40206E0BBF9682E9478144670ADF942552D63581004D532BF863F12BD25D0F` |
-| `OpenSTV-1.7.1.AppImage` | 101 342 623 | `D6544E9DA96C413F6B3ACAAB14733AE76178F4818E748AB0A33B64BAFDAF5D9F` |
-| `openstv-desktop_1.7.1_amd64.deb` | 101 874 268 | `69AAFD7277D82DF07359BDC6E31B2FEBB06014A6197A4F1BB385FFDCD1AFBD03` |
+| `OpenSTV-1.7.1-win64.exe` | 112 507 353 | `479E5BD5BEAED18A163C952FA8E65C53013B5167F40086C9FFD8B247FAEF2AE9` |
+| `OpenSTV-1.7.1.AppImage` | 101 338 430 | `F493E76E0FC04BA4CE74930412153254C8F3CF3C4A4A2EA3C970166071BBDC48` |
+| `openstv-desktop_1.7.1_amd64.deb` | 101 920 376 | `FC37CA41434B4D6C4DBE0D91F0641C897105B73329E8388B0D6656E028157298` |
 
 ### Оконное приложение (Electron)
 
