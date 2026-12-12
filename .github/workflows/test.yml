@@ -86,6 +86,11 @@ jobs:
               -o "tests/fixtures-public/$f"
           done
           ls -l tests/fixtures-public
+      - name: Verify public fixture checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c tests/fixtures-public.sha256 --ignore-missing
       - run: npm test
 
   build-linux:
@@ -163,4 +168,54 @@ jobs:
           path: |
             desktop/dist/*.AppImage
             desktop/dist/*.deb
+            desktop/dist/SHA256SUMS.txt
+
+  build-windows:
+    name: build Windows launcher and smoke test
+    runs-on: windows-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --prefix exporter --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix desktop --no-audit --no-fund
+      - run: node tests/make-fixtures.mjs
+      # build.mjs finds makensis in PATH / Program Files.
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+      - name: Build the single-file launcher
+        run: node desktop/build.mjs --package
+      - name: The launcher runs the bundled CLI
+        shell: pwsh
+        run: |
+          $out = & .\desktop\dist\OpenSTV.exe --cli --help 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 0) { throw "OpenSTV.exe --cli --help exited $code" }
+          if ($out -notmatch "OpenSTV") { throw "no help text from the bundled CLI" }
+      - name: Critical Windows tests (no skips)
+        shell: pwsh
+        env:
+          OPENSTV_CDP: "1"
+        run: |
+          $out = node --test tests/launcher.test.mjs tests/desktop-cdp.test.mjs 2>&1 | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) { throw "critical Windows tests failed" }
+          if ($out -notmatch "skipped 0") { throw "a critical Windows test was skipped" }
+      - name: SHA-256 of the launcher
+        shell: pwsh
+        run: |
+          Get-FileHash desktop\dist\OpenSTV.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  OpenSTV.exe" } |
+            Set-Content desktop\dist\SHA256SUMS.txt
+          Get-Content desktop\dist\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenSTV-windows
+          path: |
+            desktop/dist/OpenSTV.exe
             desktop/dist/SHA256SUMS.txt

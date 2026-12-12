@@ -289,7 +289,11 @@ function checkIntegrity({ buf, map, fxd, events, data, checksum }) {
     add("warning", "cksum-missing", "блок Cksum отсутствует: CRC не проверена");
   } else {
     const expected = (map.format === 2 ? cksum.name.length + 1 : 0) + 2;
-    if (cksum.size !== expected) {
+    const empty = (map.format === 2 ? cksum.name.length + 1 : 0);
+    if (map.format === 2 && cksum.size === empty) {
+      // Some writers create the Cksum block but never store the two CRC bytes.
+      add("warning", "cksum-empty", "Cksum: два байта CRC не записаны (пустой блок)");
+    } else if (cksum.size !== expected) {
       add("broken", "cksum-size", `Cksum: размер ${cksum.size}, ожидался ${expected}`);
     }
     if (cksum !== map.blocks.at(-1)) {
@@ -459,7 +463,10 @@ export function summarize(sor, name = "") {
     ior: sor.fxd.indexOfRefraction,
     unit: sor.fxd.unitCode,
     events: ev.length,
-    totalLossDb: instrumentTotal ?? computedTotal,
+    // Sum of splice losses of all events; it is NOT the total fibre loss
+    // (which also includes the attenuation of the spans). The interface and
+    // reports use fiberLoss().mainDb for the total.
+    eventSpliceSumDb: computedTotal,
     totalLossSource: instrumentTotal == null ? "computed" : "instrument",
     instrumentTotalLossDb: instrumentTotal,
     computedTotalLossDb: computedTotal,

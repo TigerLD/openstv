@@ -24,8 +24,7 @@ import { parseArgs } from "./src/args.mjs";
 import { checksumStateText, integrityText, numberOrDash } from "./src/format.mjs";
 import { CHART_HINT_TRACES } from "./src/excel.mjs";
 import { translator } from "./src/i18n.mjs";
-
-const VERSION = "1.7.1";
+import { VERSION } from "./src/version.mjs";
 
 const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обработка OTDR-трасс (SOR/Bellcore)
 
@@ -135,6 +134,7 @@ async function cmdTransform(files, flags) {
     template: flags["name-template"],
     recalcCrc: !!flags["recalc-crc"],
     dryRun,
+    mark: { version: VERSION, date: new Date().toISOString(), operations: "transform" },
     onProgress: (_i, _total, item) => {
       if (quiet) return;
       if (item && item.ok) console.log(`${dryRun ? "plan" : "ok  "} ${basename(item.file)} -> ${item.out}`);
@@ -222,7 +222,13 @@ async function main() {
     return;
   }
 
-  const { positional, flags } = parseArgs(rest);
+  let parsed;
+  try {
+    parsed = parseArgs(rest);
+  } catch (e) {
+    fatal(e.message);
+  }
+  const { positional, flags } = parsed;
   if (flags.help) {
     console.log(HELP);
     return;

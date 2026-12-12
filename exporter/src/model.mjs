@@ -2,7 +2,7 @@
 import { summarize } from "./sor.mjs";
 import { fiberComputedLoss, fiberLengthM } from "./fiber.mjs";
 
-export function toModel(sor, name = "") {
+export function toModel(sor, name = "", { trace = true } = {}) {
   const s = summarize(sor, name);
   const model = {
     file: name,
@@ -53,7 +53,7 @@ export function toModel(sor, name = "") {
     })),
     summary: {
       ...sor.events.summary,
-      totalLossDb: s.totalLossDb,
+      eventSpliceSumDb: s.eventSpliceSumDb,
       totalLossSource: s.totalLossSource,
       instrumentTotalLossDb: s.instrumentTotalLossDb,
       computedTotalLossDb: s.computedTotalLossDb,
@@ -63,7 +63,7 @@ export function toModel(sor, name = "") {
     checksumState: sor.checksumState ?? sor.checksum?.state ?? "missing",
     integrity: sor.integrity ?? "ok",
     integrityIssues: sor.integrityIssues ?? [],
-    trace: sor.data ? Array.from(sor.data.points) : [],
+    trace: trace && sor.data ? Float64Array.from(sor.data.points) : new Float64Array(0),
   };
   model.fiberLengthM = fiberLengthM(model);
   const computed = fiberComputedLoss(model);

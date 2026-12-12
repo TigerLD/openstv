@@ -7,17 +7,23 @@ const GEOMETRY_KEYS = ["endOfPreviousRaw", "startOfCurrentRaw", "endOfCurrentRaw
 
 // Boundaries are the midpoints between neighbouring event peaks; the first
 // event starts at the trace origin, the last one ends at the end of the window.
+// The neighbouring links are filled after every event got its own start/end,
+// so endOfPreviousRaw is literally the previous event's end and startOfNextRaw
+// is the next event's start.
 export function relayoutEvents(events, rangeRaw) {
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     const peak = ev.distanceRaw;
     const prevPeak = i > 0 ? events[i - 1].distanceRaw : 0;
     const nextPeak = i < events.length - 1 ? events[i + 1].distanceRaw : Math.max(rangeRaw, peak);
-    ev.endOfPreviousRaw = prevPeak;
     ev.startOfCurrentRaw = i === 0 ? 0 : Math.round((prevPeak + peak) / 2);
     ev.endOfCurrentRaw = i === events.length - 1 ? nextPeak : Math.round((peak + nextPeak) / 2);
-    ev.startOfNextRaw = ev.endOfCurrentRaw;
     ev.peakRaw = peak;
+  }
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    ev.endOfPreviousRaw = i === 0 ? 0 : events[i - 1].endOfCurrentRaw;
+    ev.startOfNextRaw = i === events.length - 1 ? ev.endOfCurrentRaw : events[i + 1].startOfCurrentRaw;
   }
   return events;
 }

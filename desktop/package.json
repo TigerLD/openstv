@@ -36,6 +36,16 @@
       "app/icon.png",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "../THIRD-PARTY-NOTICES.md",
+        "to": "THIRD-PARTY-NOTICES.md"
+      }
+    ],
     "fileAssociations": [
       {
         "ext": "sor",

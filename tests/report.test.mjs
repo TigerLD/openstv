@@ -65,7 +65,7 @@ test("a multi-trace workbook has one shared event summary sheet", async () => {
 test("Excel total is marked as instrument when the file stores it", async () => {
   const instrumented = {
     ...model,
-    summary: { ...model.summary, totalLossDb: 1.234, totalLossSource: "instrument" },
+    summary: { ...model.summary, instrumentTotalLossDb: 1.234, totalLossSource: "instrument" },
   };
   const wb = await buildWorkbook([instrumented], { summary: false });
   const ws = wb.worksheets[0];

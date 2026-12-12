@@ -79,9 +79,11 @@ test("запись нескольких наборов DataPts явно откл
   assert.throws(() => readTraceData(build({ numTraces: 2 })), SorError);
 });
 
-test("summarize().totalLossDb берётся из KeyEvents.summary", () => {
+test("summarize().instrumentTotalLossDb берётся из KeyEvents.summary", () => {
   const p = parseSor(build());
-  assert.equal(summarize(p, "x").totalLossDb, p.events.summary.totalLossDb);
+  const s = summarize(p, "x");
+  assert.equal(s.instrumentTotalLossDb, p.events.summary.totalLossDb);
+  assert.equal(s.totalLossSource, "instrument");
 });
 
 test("генератор: версии Map и блоков 200", () => {

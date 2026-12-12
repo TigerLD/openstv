@@ -36,9 +36,9 @@ test("condition labels are readable and do not invent a norm", () => {
 });
 
 test("span loss adds splice losses and fibre attenuation between the events", () => {
-  const loss = spanLossDb(model, events[0], events[2]);
+  const loss = spanLossDb(model, events[0], events[2]).db;
   // 0.2 + 0.35*0.5 (0.5 km) + 0.1 + 0.35*1.0 (1.0 km)
   assert.ok(Math.abs(loss - (0.2 + 0.35 * 0.5 + 0.1 + 0.35)) < 1e-9);
-  assert.equal(spanLossDb(model, events[2], events[0]), null);
-  assert.equal(spanLossDb(model, events[1], events[1]), null);
+  assert.equal(spanLossDb(model, events[2], events[0]).db, null);
+  assert.equal(spanLossDb(model, events[1], events[1]).db, null);
 });

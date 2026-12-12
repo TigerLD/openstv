@@ -19,6 +19,10 @@ export const ANON_EDITS = {
   locationA: "A",
   locationB: "B",
   cableId: "CABLE",
+  // fibre number and the free-form cable/fibre type often carry the real
+  // installation names, and SupParams.other may keep an operator comment.
+  fiberId: "1",
+  cableCodeFiberType: "",
   timestamp: 1577836800, // 2020-01-01T00:00:00Z
   sup: {
     supplier: "Test",
@@ -27,6 +31,7 @@ export const ANON_EDITS = {
     module: "",
     moduleSerial: "",
     software: "0.0",
+    other: "",
   },
 };
 

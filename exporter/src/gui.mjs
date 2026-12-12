@@ -1,6 +1,6 @@
 // Local graphical shell: a tiny HTTP server + browser UI (no external deps).
 import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
@@ -22,17 +22,18 @@ import { toModel } from "./model.mjs";
 import { readTraceData, readTraceEvents, rewriteSor, updateSor } from "./writer.mjs";
 import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, updateEvent } from "./events.mjs";
 import { rankBackCandidates } from "./bidir.mjs";
-import { allowPath, isAllowed, writeFileExclusive } from "./paths.mjs";
+import { allowPath, isAllowed, isDiskRoot, diskRoot, writeFileExclusive } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
 import { summaryNotRecalculated } from "./notices.mjs";
 import { normalizeThresholds } from "./thresholds.mjs";
-import { normalizeReportOptions } from "./report.mjs";
+import { normalizeReportOptions, parseLogoDataUrl } from "./report.mjs";
 import { renderPage } from "./page.mjs";
+import { fiberLoss } from "./fiber.mjs";
 import { detectLang, normalizeLang, translator } from "./i18n.mjs";
 import { checksumRecalculatedText, checksumStateText, integrityText } from "./format.mjs";
 import { keepPreviousFile, launcherDir, stateDir } from "./instance.mjs";
+import { VERSION } from "./version.mjs";
 
-const VERSION = "1.7.1";
 const SOL_KM_PER_US = 0.299792458;
 const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
 const MAX_FILES = 1000;
@@ -41,6 +42,21 @@ function tooManyFiles(res, files, t) {
   if (files.length <= MAX_FILES) return false;
   sendJson(res, 413, { error: t("api.tooManyFiles", { n: files.length, max: MAX_FILES }) });
   return true;
+}
+
+// A report logo is user-supplied base64. Reject a truncated or mislabelled
+// image before ExcelJS starts building a workbook, so the API answers 400 and
+// the server stays available for the next request.
+function badLogo(res, report, t) {
+  const logo = report && typeof report === "object" ? report.logo : null;
+  if (typeof logo !== "string" || !logo.trim()) return false;
+  try {
+    parseLogoDataUrl(logo);
+    return false;
+  } catch (e) {
+    sendJson(res, 400, { error: t("api.badLogo", { error: e.message }) });
+    return true;
+  }
 }
 
 // Localized warning for a rebuilt file: the CRC was recalculated, and the
@@ -62,6 +78,16 @@ function send(res, code, type, body, headers = {}) {
 
 function sendJson(res, code, obj) {
   send(res, code, "application/json; charset=utf-8", JSON.stringify(obj));
+}
+
+// Compare the per-instance API token without leaking its length or prefix
+// through timing. Both sides are re-encoded as bytes: header values are ASCII,
+// the query parameter may be any string.
+function sameToken(given, secret) {
+  if (typeof given !== "string" || typeof secret !== "string") return false;
+  const a = Buffer.from(given, "utf8");
+  const b = Buffer.from(secret, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 // Only paths chosen by the user (file dialogs, typed folder, opened traces) are
@@ -277,6 +303,7 @@ function tracePayload(rawFile, lang, t) {
   }
   const model = toModel(sor, basename(file));
   const samples = downsample(sor.data?.points, sor.fxd.resolutionM, 1600);
+  const fl = fiberLoss(model);
   const params = {
     date: sor.fxd.date.toISOString(),
     wavelengthNm: model.wavelengthNm,
@@ -298,6 +325,16 @@ function tracePayload(rawFile, lang, t) {
     other: model.sup.other,
     summaryStale: summaryNotRecalculated(model),
     summaryNotice: t("params.summaryStale"),
+    // The interface shows the same total as the report: the instrument value
+    // when it is usable, otherwise the computed one. A cropped trace keeps the
+    // source summary but it no longer describes the trace, so instrumentDb is
+    // null there and the panel says the instrument summary was not written.
+    mainLossDb: fl.mainDb,
+    mainLossSource: fl.mainSource,
+    instrumentLossDb: fl.instrumentDb,
+    computedLossDb: fl.computedDb,
+    computedLossIncomplete: fl.computedIncomplete,
+    fiberLengthForLossM: fl.lengthM,
     checksumOk: model.checksumOk,
     checksumState: model.checksumState,
     checksumVariant: model.checksumVariant,
@@ -362,7 +399,7 @@ async function handle(req, res, opts = {}) {
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
   if (url.pathname.startsWith("/api/") && opts.token) {
     const given = req.headers["x-openstv-token"] || url.searchParams.get("token");
-    if (given !== opts.token) return sendJson(res, 401, { error: t("api.unauthorized") });
+    if (!sameToken(given, opts.token)) return sendJson(res, 401, { error: t("api.unauthorized") });
   }
 
   if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
@@ -467,10 +504,10 @@ async function handle(req, res, opts = {}) {
     let base;
     if (picked.length) {
       picked.forEach((f) => {
-        allowPath(opts.allowed, f);
+        allowPath(opts.allowed, f, { confirmRoot: true });
         // Like "save" in browse: choosing a file also allows its folder, so a
         // follow-up edit without outDir can write next to the source.
-        allowPath(opts.allowed, dirname(f));
+        allowPath(opts.allowed, dirname(f), { confirmRoot: true });
       });
       // A drop may contain folders as well as files: expand them the same way
       // the folder scan does, otherwise a dropped directory is read as a file.
@@ -504,9 +541,22 @@ async function handle(req, res, opts = {}) {
         base = dirname(files[0]);
         allowPath(opts.allowed, files[0]);
       } else {
+        const resolvedDir = resolve(dir);
+        // Refuse a whole-disk scan before walking it: collecting millions of
+        // files and only then asking for confirmation wastes minutes and I/O.
+        if (isDiskRoot(resolvedDir) && body.confirmRoot !== true) {
+          return sendJson(res, 400, { error: t("api.confirmRoot", { dir: diskRoot(resolvedDir) }) });
+        }
         files = collect([dir], { recursive: body.recursive !== false });
-        base = resolve(dir).replace(/[\\/]+$/, "");
-        allowPath(opts.allowed, base);
+        if (isDiskRoot(resolvedDir)) {
+          // Scanning a whole disk is a deliberate action, not a side effect of
+          // typing "C:\". The request must carry the explicit confirmation.
+          base = diskRoot(resolvedDir);
+          allowPath(opts.allowed, base, { confirmRoot: true });
+        } else {
+          base = resolvedDir;
+          allowPath(opts.allowed, base);
+        }
       }
     }
     const foundTotal = files.length;
@@ -516,7 +566,7 @@ async function handle(req, res, opts = {}) {
     const offset = Math.max(0, Math.floor(Number(body.offset) || 0));
     const limit = Math.min(MAX_FILES, Math.max(1, Math.floor(Number(body.limit) || MAX_FILES)));
     const pageFiles = files.slice(offset, offset + limit);
-    const entries = loadEntries(pageFiles);
+    const entries = loadEntries(pageFiles, { trace: false });
     const rows = [];
     const errors = [];
     let events = 0;
@@ -550,6 +600,7 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/export") {
     const body = await readJson(req, t, runtime.maxRequestBytes);
+    if (badLogo(res, body.report, t)) return;
     const files = Array.isArray(body.files) ? body.files.map(String) : [];
     if (files.length === 0) return sendJson(res, 400, { error: t("api.noFilesSelected") });
     if (tooManyFiles(res, files, t)) return;
@@ -568,13 +619,18 @@ async function handle(req, res, opts = {}) {
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantCreateFolder", { error: e.message }) });
     }
-    const abs = type === "csv"
-      ? exportCsv(out, models, lang)
-      : await exportXlsx(out, models, lang, {
-        thresholds: normalizeThresholds(body.thresholds),
-        report: normalizeReportOptions(body.report),
-        charts: body.charts !== false,
-      });
+    let abs;
+    try {
+      abs = type === "csv"
+        ? exportCsv(out, models, lang, normalizeReportOptions(body.report))
+        : await exportXlsx(out, models, lang, {
+          thresholds: normalizeThresholds(body.thresholds),
+          report: normalizeReportOptions(body.report),
+          charts: body.charts !== false,
+        });
+    } catch (e) {
+      return sendJson(res, 400, { error: t("api.exportFailed", { error: e.message }) });
+    }
     return sendJson(res, 200, {
       out: abs,
       traces: models.length,
@@ -619,6 +675,7 @@ async function handle(req, res, opts = {}) {
       template: body.template,
       recalcCrc: !!body.recalcCrc,
       dryRun: !!body.dryRun,
+      mark: { version: VERSION, operations: "transform" },
       lang,
     });
     return sendJson(res, 200, {
@@ -774,7 +831,10 @@ async function handle(req, res, opts = {}) {
 
     let out;
     try {
-      out = updateSor(buf, edits);
+      out = updateSor(buf, {
+        ...edits,
+        mark: { version: VERSION, date: new Date().toISOString(), operations: "metadata" },
+      });
     } catch (e) {
       return sendJson(res, 400, {
         error: t("api.cantEditV2", { error: e.message }),
@@ -899,7 +959,7 @@ async function handle(req, res, opts = {}) {
         data: newData,
         events: { events: kept, summary },
         numDataPoints: newData.n,
-        mark: { version: VERSION, date: new Date().toISOString(), operations: "обрезка" },
+        mark: { version: VERSION, date: new Date().toISOString(), operations: "crop" },
       });
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantRebuild", { error: e.message }) });
@@ -982,7 +1042,7 @@ async function handle(req, res, opts = {}) {
     try {
       out = rewriteSor(buf, {
         data: { ...data, raw },
-        mark: { version: VERSION, date: new Date().toISOString(), operations: "шумоподавление" },
+        mark: { version: VERSION, date: new Date().toISOString(), operations: "denoise" },
       });
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantRebuild", { error: e.message }) });
@@ -1067,10 +1127,17 @@ async function handle(req, res, opts = {}) {
     const totalsPreserved = evs.summary !== null;
 
     let out;
+    const changesLossOrGeometry = ["spliceLossDb", "reflectionLossDb", "slopeDbPerKm", "distanceM", "type"].some(
+      (key) => payload[key] !== undefined
+    );
+    // A comment-only edit does not change any loss, so it must not mark the
+    // instrument summary as stale; it is recorded as a metadata change.
+    const operation =
+      action === "update" && !changesLossOrGeometry && !geometryChanged ? "metadata" : "event-edit";
     try {
       out = rewriteSor(buf, {
         events: { events, summary },
-        mark: { version: VERSION, date: new Date().toISOString(), operations: "правка событий" },
+        mark: { version: VERSION, date: new Date().toISOString(), operations: operation },
       });
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantRebuild", { error: e.message }) });
@@ -1097,6 +1164,7 @@ async function handle(req, res, opts = {}) {
 
   if (req.method === "POST" && url.pathname === "/api/span") {
     const body = await readJson(req, t, runtime.maxRequestBytes);
+    if (badLogo(res, body.report, t)) return;
     const files = Array.isArray(body.files) ? body.files.map(String) : [];
     if (files.length === 0) return sendJson(res, 400, { error: t("api.noFilesSelected") });
     if (tooManyFiles(res, files, t)) return;
@@ -1109,8 +1177,13 @@ async function handle(req, res, opts = {}) {
     const out = String(body.out ?? "").trim() ||
       join(resolve(files[0] ?? ".").replace(/[\\/][^\\/]+$/, ""), "span_report.xlsx");
     if (!isAllowed(opts.allowed, dirname(resolve(out)))) return denyPath(res, t);
-    const abs = await writeSpanReport(out, models, { eventA, eventB, lang, report: normalizeReportOptions(body.report) });
-    return sendJson(res, 200, { out: abs, traces: models.length, eventA, eventB });
+    let saved;
+    try {
+      saved = await writeSpanReport(out, models, { eventA, eventB, lang, report: normalizeReportOptions(body.report) });
+    } catch (e) {
+      return sendJson(res, 400, { error: t("api.spanFailed", { error: e.message }) });
+    }
+    return sendJson(res, 200, { out: saved.out, rows: saved.rows, traces: models.length, eventA, eventB });
   }
 
   if (req.method === "POST" && url.pathname === "/api/protocol") {
@@ -1255,11 +1328,15 @@ async function handle(req, res, opts = {}) {
         let buf = readFileSync(f);
         let crcSource = null;
         if (ior !== undefined) {
-          buf = updateSor(buf, { ior });
+          buf = updateSor(buf, { ior, mark: { version: VERSION, date: new Date().toISOString(), operations: "measure" } });
           if (buf.crcRecalculated) crcSource = buf.crcSource;
         }
         if (pulseNs !== undefined || averagingTimeS !== undefined) {
-          buf = rewriteSor(buf, { pulseNs, averagingTimeS });
+          buf = rewriteSor(buf, {
+            pulseNs,
+            averagingTimeS,
+            mark: { version: VERSION, date: new Date().toISOString(), operations: "measure" },
+          });
           if (!crcSource && buf.crcRecalculated) crcSource = buf.crcSource;
         }
         const target = join(resolve(outDir), basename(f));
@@ -1326,7 +1403,7 @@ async function handle(req, res, opts = {}) {
     try {
       out = rewriteSor(buf, {
         data: { ...data, raw },
-        mark: { version: VERSION, date: new Date().toISOString(), operations: "правка графика" },
+        mark: { version: VERSION, date: new Date().toISOString(), operations: "visual" },
       });
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantRebuild", { error: e.message }) });
@@ -1364,6 +1441,10 @@ async function handle(req, res, opts = {}) {
       return sendJson(res, 400, { error: t("api.fileNotFound", { file }) });
     }
     if (buf.length > 4 * 1024 * 1024) return sendJson(res, 400, { error: t("api.logoTooLarge") });
+    const signatureOk = mime === "image/png"
+      ? buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+      : buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    if (!signatureOk) return sendJson(res, 400, { error: t("api.logoCorrupt") });
     return sendJson(res, 200, { dataUrl: `data:${mime};base64,${buf.toString("base64")}`, file });
   }
 
@@ -1418,19 +1499,19 @@ async function handle(req, res, opts = {}) {
       const filter = t("api.filter.traces");
       const out = await pickOpenFile(opts.dialogs, title, initial, filter, true);
       const paths = out ? out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
-      paths.forEach((p) => allowPath(opts.allowed, p));
+      paths.forEach((p) => allowPath(opts.allowed, p, { confirmRoot: true }));
       return sendJson(res, 200, { paths });
     }
     if (kind === "open") {
       const filter = t("api.filter.traces");
       const picked = await pickOpenFile(opts.dialogs, title, initial, filter);
-      if (picked) allowPath(opts.allowed, picked);
+      if (picked) allowPath(opts.allowed, picked, { confirmRoot: true });
       return sendJson(res, 200, { path: picked });
     }
     if (kind === "image") {
       const filter = t("api.filter.images");
       const picked = await pickOpenFile(opts.dialogs, title, initial, filter);
-      if (picked) allowPath(opts.allowed, picked);
+      if (picked) allowPath(opts.allowed, picked, { confirmRoot: true });
       return sendJson(res, 200, { path: picked });
     }
     if (kind === "save") {
@@ -1445,13 +1526,13 @@ async function handle(req, res, opts = {}) {
               : t("api.filter.excel");
       const picked = await pickSaveFile(opts.dialogs, title, initial, filter);
       if (picked) {
-        allowPath(opts.allowed, picked);
-        allowPath(opts.allowed, dirname(picked));
+        allowPath(opts.allowed, picked, { confirmRoot: true });
+        allowPath(opts.allowed, dirname(picked), { confirmRoot: true });
       }
       return sendJson(res, 200, { path: picked });
     }
     const folder = await pickFolder(opts.dialogs, title, initial);
-    if (folder) allowPath(opts.allowed, folder);
+    if (folder) allowPath(opts.allowed, folder, { confirmRoot: true });
     return sendJson(res, 200, { path: folder });
   }
 

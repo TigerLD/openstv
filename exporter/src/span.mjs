@@ -86,20 +86,33 @@ export function eventConditionLabel(condition, lang = "ru") {
 // Loss between two events: splice loss of every event after A up to B plus the
 // fibre attenuation of each span in between. The slope belongs to the span
 // AFTER the event, so a span uses the previous event's slope; an undefined
-// slope (32700 in the file) adds nothing.
+// slope (32700 in the file) adds nothing but makes the sum incomplete.
 export function spanLossDb(model, eventA, eventB) {
   const events = model.events.slice().sort((a, b) => a.distanceM - b.distanceM);
   const indexA = events.indexOf(eventA);
   const indexB = events.indexOf(eventB);
-  if (indexA < 0 || indexB < 0 || indexB <= indexA) return null;
+  if (indexA < 0 || indexB < 0) {
+    return { db: null, incomplete: false, reasons: [{ kind: "missing" }] };
+  }
+  if (indexB <= indexA) {
+    return { db: null, incomplete: false, reasons: [{ kind: "order" }] };
+  }
   let total = 0;
+  const reasons = [];
   for (let i = indexA + 1; i <= indexB; i++) {
     const event = events[i];
     const previous = events[i - 1];
-    total += Number(event.spliceLossDb) || 0;
-    if (previous.slopeDbPerKm == null) continue;
+    if (event.spliceLossDb == null) {
+      reasons.push({ kind: "event", index: Number.isFinite(event.number) ? event.number : i + 1 });
+    } else {
+      total += Number(event.spliceLossDb) || 0;
+    }
+    if (previous.slopeDbPerKm == null) {
+      reasons.push({ kind: "slope", index: Number.isFinite(previous.number) ? previous.number : i });
+      continue;
+    }
     const lengthKm = Math.max(0, event.distanceM - previous.distanceM) / 1000;
     total += previous.slopeDbPerKm * lengthKm;
   }
-  return total;
+  return { db: total, incomplete: reasons.length > 0, reasons };
 }

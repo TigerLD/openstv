@@ -99,9 +99,18 @@ function withTrailing(file, tail) {
 // Buffers are extensible: keep the write diagnostics next to the bytes without
 // changing the return type every caller already relies on.
 function withChecksumInfo(result, plan) {
+  // The old Cksum position is useless after a rebuild: the block table and all
+  // offsets may shift when the file grows or shrinks. Re-read the new file and
+  // compare the CRC that was actually written with the source value.
   let recalculated = false;
-  if (plan.pos !== null && plan.pos + 2 <= result.length) {
-    recalculated = plan.stored === null || result.readUInt16LE(plan.pos) !== plan.stored;
+  const table = readBlockTable(result);
+  const cksum = table.blocks.find((b) => b.name === "Cksum");
+  if (cksum) {
+    const pos = cksum.dataStart;
+    if (pos + 2 <= cksum.start + cksum.size && pos + 2 <= result.length) {
+      const written = result.readUInt16LE(pos);
+      recalculated = plan.stored === null || written !== plan.stored;
+    }
   }
   Object.defineProperty(result, "checksumVariant", { value: plan.variant, enumerable: false });
   Object.defineProperty(result, "crcSource", { value: plan.source, enumerable: false });
@@ -119,7 +128,13 @@ function patchFxd(data, { timestamp, ior, pulseNs, averagingTimeS }) {
     return null;
   }
   const d = Buffer.from(data);
-  if (timestamp !== undefined) d.writeUInt32LE(timestamp >>> 0, 0);
+  if (timestamp !== undefined) {
+    const ts = Number(timestamp);
+    if (!Number.isInteger(ts) || ts < 0 || ts > 0xffffffff) {
+      throw new RangeError(`timestamp ${timestamp} is outside 0..4294967295`);
+    }
+    d.writeUInt32LE(ts, 0);
+  }
   const pwCount = d.readUInt16LE(16);
   const pwOff = 18;
   const nOff = pwOff + pwCount * 2 + 4; // sample spacing + num points
@@ -155,8 +170,30 @@ function readSupFields(data) {
 
 export function markLine({ version, date, operations } = {}) {
   const stamp = date ? String(date) : new Date().toISOString();
-  const ops = Array.isArray(operations) ? operations.filter(Boolean).join(", ") : String(operations ?? "").trim();
-  return `изменено OpenSTV ${version ?? ""}, ${stamp}${ops ? `, ${ops}` : ""}`;
+  const ops = Array.isArray(operations) ? operations.filter(Boolean).join("+") : String(operations ?? "").trim();
+  // The operation is stored as a stable code (metadata, measure, event-edit,
+  // ...) and translated when the notice is shown; Russian text in older files
+  // is still recognised by notices.mjs.
+  const coded = ops !== "" && ops.split("+").every((code) => /^[a-z0-9-]+$/i.test(code));
+  const suffix = !ops ? "" : coded ? `, op=${ops}` : `, ${ops}`;
+  return `изменено OpenSTV ${version ?? ""}, ${stamp}${suffix}`;
+}
+
+const MAX_MARK_LINES = 8;
+const MAX_OTHER_CHARS = 900;
+
+function operationCodes(segment) {
+  const m = /op=([a-z0-9+-]+)/i.exec(segment);
+  if (m) return new Set(m[1].toLowerCase().split("+").filter(Boolean));
+  // Legacy Russian operation names written by versions before the code field.
+  const codes = new Set();
+  if (/правка событий|правка потерь/i.test(segment)) codes.add("event-edit");
+  if (/обрезка/i.test(segment)) codes.add("crop");
+  if (/шумоподавление/i.test(segment)) codes.add("denoise");
+  if (/правка графика/i.test(segment)) codes.add("visual");
+  if (/параметры измерения/i.test(segment)) codes.add("measure");
+  if (/пакетное преобразование/i.test(segment)) codes.add("transform");
+  return codes;
 }
 
 function patchSup(data, mark) {
@@ -166,7 +203,33 @@ function patchSup(data, mark) {
   if (!other) return null;
   const original = other.text;
   if (original.includes(line)) return null;
-  const nextOther = original ? `${original}; ${line}` : line;
+
+  const nextOps = operationCodes(line);
+  const parts = original ? original.split(/;\s*/).filter(Boolean) : [];
+  // One record per operation: a repeated measure/crop replaces its predecessor
+  // instead of growing the history without bound.
+  const kept = parts.filter((part) => {
+    const codes = operationCodes(part);
+    return ![...codes].some((code) => nextOps.has(code));
+  });
+  kept.push(line);
+
+  // Keep only the newest OpenSTV records when the history is long; unrelated
+  // notes written by the instrument or the user are preserved.
+  const markIndexes = [];
+  kept.forEach((part, i) => {
+    if (/изменено OpenSTV/i.test(part)) markIndexes.push(i);
+  });
+  while (markIndexes.length > MAX_MARK_LINES) {
+    kept.splice(markIndexes.shift(), 1);
+    for (let i = 0; i < markIndexes.length; i++) markIndexes[i] -= 1;
+  }
+  let nextOther = kept.join("; ");
+  while (nextOther.length > MAX_OTHER_CHARS && markIndexes.length > 1) {
+    kept.splice(markIndexes.shift(), 1);
+    for (let i = 0; i < markIndexes.length; i++) markIndexes[i] -= 1;
+    nextOther = kept.join("; ");
+  }
   const out = [];
   for (const field of fields) {
     const bytes = field.name === "other"
@@ -316,10 +379,25 @@ function updateSorUnsafe(buf, edits = {}) {
       if (!patched) return b;
       return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), patched]) };
     }
-    if (name === "SupParams" && edits.sup) {
-      const patched = patchSupValues(data, edits.sup);
-      if (!patched) return b;
-      return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), patched]) };
+    if (name === "SupParams" && (edits.sup || edits.mark)) {
+      let data = b.body.subarray(dataStart);
+      let changed = false;
+      if (edits.sup) {
+        const patched = patchSupValues(data, edits.sup);
+        if (patched) {
+          data = patched;
+          changed = true;
+        }
+      }
+      if (edits.mark) {
+        const patched = patchSup(data, edits.mark);
+        if (patched) {
+          data = patched;
+          changed = true;
+        }
+      }
+      if (!changed) return b;
+      return { ...b, body: Buffer.concat([b.body.subarray(0, dataStart), data]) };
     }
     return b;
   });

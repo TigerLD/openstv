@@ -8,6 +8,7 @@
 // length is unknown and no verdict may be given.
 import { eventKind } from "./span.mjs";
 import { translator } from "./i18n.mjs";
+import { summaryNotRecalculated } from "./notices.mjs";
 
 function sortedEvents(model) {
   return (model?.events ?? []).slice().sort((a, b) => a.distanceM - b.distanceM);
@@ -37,26 +38,29 @@ export function fiberLengthM(model) {
 // previous event's slope. The launch connector at the origin is excluded.
 export function fiberComputedLoss(model) {
   const end = fiberEndEvent(model);
-  if (!end) return { db: null, incomplete: false };
+  if (!end) return { db: null, incomplete: false, reasons: [] };
   const events = sortedEvents(model).filter((e) => e.distanceM <= end.distanceM + 1e-6);
   let total = 0;
-  let incomplete = false;
+  const reasons = [];
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
+    const number = Number.isFinite(event.number) ? event.number : i + 1;
     if (event.distanceM > 1) {
-      if (event.spliceLossDb == null) incomplete = true;
+      if (event.spliceLossDb == null) reasons.push({ kind: "event", index: number });
       else total += Number(event.spliceLossDb) || 0;
     }
     const next = events[i + 1];
     if (!next) continue;
     if (event.slopeDbPerKm == null) {
-      if (next.distanceM > event.distanceM) incomplete = true;
+      // The slope of an event describes the span that follows it, so the
+      // missing value belongs to the section between event N and N+1.
+      if (next.distanceM > event.distanceM) reasons.push({ kind: "slope", index: number });
       continue;
     }
     const lengthKm = Math.max(0, next.distanceM - event.distanceM) / 1000;
     total += event.slopeDbPerKm * lengthKm;
   }
-  return { db: Number(total.toFixed(6)), incomplete };
+  return { db: Number(total.toFixed(6)), incomplete: reasons.length > 0, reasons };
 }
 
 export function fiberComputedLossDb(model) {
@@ -64,6 +68,10 @@ export function fiberComputedLossDb(model) {
 }
 
 export function instrumentLossDb(model) {
+  // A summary copied from the source file after cropping or event editing does
+  // not describe the current trace; using it would present a stale number as
+  // the instrument's own total.
+  if (summaryNotRecalculated(model)) return null;
   const value = model?.summary?.instrumentTotalLossDb;
   if (Number.isFinite(value)) return value;
   if (model?.summary?.totalLossSource === "instrument" && Number.isFinite(model.summary.totalLossDb)) {
@@ -96,6 +104,7 @@ export function fiberLoss(model, opts = {}) {
   const computed = fiberComputedLoss(model);
   const computedDb = computed.db;
   const computedIncomplete = computed.incomplete;
+  const computedReasons = computed.reasons ?? [];
   const endDb = endEventLossDb(model);
   const computedWithoutEndDb =
     computedDb == null ? null : Number((computedDb - (endDb ?? 0)).toFixed(6));
@@ -108,15 +117,20 @@ export function fiberLoss(model, opts = {}) {
         ? computedWithoutEndDb
         : computedDb;
   // Two bounds for the verdict: the lower one excludes the far-end event loss,
-  // the upper one includes it. They differ only when the far end carries a
-  // measurable loss; otherwise both equal the computed total.
-  const lowerDb = computedWithoutEndDb;
-  const upperDb = computedDb;
+  // the upper one includes it. A negative far-end "loss" (reflection gain) can
+  // make the order non-obvious, so sort the pair instead of assuming it.
+  const bounds =
+    computedDb == null || computedWithoutEndDb == null
+      ? [computedDb, computedWithoutEndDb]
+      : [Math.min(computedWithoutEndDb, computedDb), Math.max(computedWithoutEndDb, computedDb)];
+  const lowerDb = bounds[0];
+  const upperDb = bounds[1];
   return {
     lengthM,
     endEvent: fiberEndEvent(model),
     computedDb,
     computedIncomplete,
+    computedReasons,
     computedWithoutEndDb,
     endEventLossDb: endDb,
     endEventLossChoice: choice,
@@ -150,6 +164,21 @@ export function fiberVerdict(model, normPerKm, opts = {}) {
     };
   }
   const normDb = norm * (loss.lengthM / 1000);
+  if (loss.computedIncomplete) {
+    const parts = (loss.computedReasons ?? [])
+      .map((r) =>
+        r.kind === "slope"
+          ? t("report.reason.incompleteSlope", { n: r.index })
+          : t("report.reason.incompleteEvent", { n: r.index })
+      )
+      .join(", ");
+    return {
+      ...loss,
+      normDb,
+      verdict: t("report.verdict.check"),
+      reason: t("report.reason.incomplete", { parts }),
+    };
+  }
   if (loss.lowerDb == null || loss.upperDb == null) {
     return {
       ...loss,
@@ -159,6 +188,28 @@ export function fiberVerdict(model, normPerKm, opts = {}) {
     };
   }
   const fmt = (v) => v.toFixed(2);
+  // The instrument may store its own total loss. When it disagrees with the
+  // computed value by more than 0.1 dB, or lands on the other side of the norm,
+  // the two sources would give different verdicts and a person must check it.
+  if (loss.instrumentDb != null && loss.computedDb != null) {
+    const delta = Math.abs(loss.instrumentDb - loss.computedDb);
+    const instrumentSide = loss.instrumentDb - normDb;
+    const crossed =
+      instrumentSide * (loss.lowerDb - normDb) < 0 ||
+      instrumentSide * (loss.upperDb - normDb) < 0;
+    if (delta > 0.1 + 1e-9 || crossed) {
+      return {
+        ...loss,
+        normDb,
+        verdict: t("report.verdict.check"),
+        reason: t("report.reason.instrumentMismatch", {
+          instrument: fmt(loss.instrumentDb),
+          computed: fmt(loss.computedDb),
+          norm: fmt(normDb),
+        }),
+      };
+    }
+  }
   if (loss.lowerDb > normDb + 1e-6) {
     return {
       ...loss,

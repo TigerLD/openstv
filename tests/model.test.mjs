@@ -20,7 +20,7 @@ test("total loss is taken from the instrument and marked as computed otherwise",
     sor.events.events.filter((e) => e.distanceM > 1).reduce((a, e) => a + e.spliceLossDb, 0).toFixed(3)
   );
   assert.equal(s.computedTotalLossDb, expected);
-  assert.equal(s.totalLossDb, expected);
+  assert.equal(s.eventSpliceSumDb, expected);
 });
 
 test("model separates the fibre length and its computed loss from the data window", () => {
@@ -38,7 +38,6 @@ test("instrument summary is not overwritten by the event sum", () => {
   });
   const model = toModel(parseSor(patched));
   assert.equal(model.summary.totalLossDb, 2.5);
-  assert.equal(model.summary.instrumentTotalLossDb, 2.5);
-  assert.equal(model.summary.totalLossSource, "instrument");
+  assert.equal(model.summary.instrumentTotalLossDb, 2.5);  assert.equal(model.summary.totalLossSource, "instrument");
   assert.notEqual(model.summary.computedTotalLossDb, 2.5);
 });

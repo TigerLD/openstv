@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import { renderTracePng } from "./chartpng.mjs";
 import { writeFileExclusive } from "./paths.mjs";
 import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
-import { fiberLoss } from "./fiber.mjs";
+import { fiberEndEvent, fiberLoss } from "./fiber.mjs";
 import { noticeText, reportNotices, summaryNotRecalculated } from "./notices.mjs";
 import { DASH, checksumStateText, integrityText } from "./format.mjs";
 import { translator } from "./i18n.mjs";
@@ -235,7 +235,7 @@ function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report, charts
   ws.addRow([]);
   addEvents(ws, model, t, lang, thresholds, report);
 
-  if (charts && Array.isArray(model.trace) && model.trace.length > 1) {
+  if (charts && model.trace && model.trace.length > 1) {
     ws.addRow([]);
     const cap = ws.addRow([t(report.units === "m" ? "report.captionM" : "report.captionKm")]);
     cap.font = LABEL_FONT;
@@ -301,18 +301,26 @@ function addEventSummarySheet(wb, models, t, lang, localTime = false, units = "k
   return ws;
 }
 
-function safeSheetName(name, used = new Set(), t = translator("ru")) {
+// Excel limits sheet names to 31 characters, but a JS string is UTF-16: slicing
+// it may cut an emoji or a CJK character in half and leave a lone surrogate,
+// which ExcelJS then writes as a broken name. Cut by code points instead.
+function cutPoints(text, max) {
+  const points = Array.from(text);
+  return points.length <= max ? text : points.slice(0, max).join("");
+}
+
+export function safeSheetName(name, used = new Set(), t = translator("ru")) {
   let base = String(name ?? "").trim();
   base = base.replace(/\.[^.]+$/, "").trim() || t("report.sheet.defaultName");
   base = base.replace(/[\\/?*[\]:]/g, "_").replace(/[\u0000-\u001f]/g, "").trim();
   base = base.replace(/^'+|'+$/g, "").trim();
-  base = base.slice(0, 31).trim() || t("report.sheet.defaultName");
+  base = cutPoints(base, 31).trim() || t("report.sheet.defaultName");
   if (/^history$/i.test(base)) base = `_${base}`;
   let candidate = base;
   let n = 2;
   while (used.has(candidate.toLowerCase())) {
     const suffix = ` (${n++})`;
-    candidate = base.slice(0, 31 - suffix.length).trimEnd() + suffix;
+    candidate = cutPoints(base, 31 - suffix.length).trimEnd() + suffix;
   }
   used.add(candidate.toLowerCase());
   return candidate;
@@ -336,20 +344,25 @@ export async function buildWorkbook(models, {
     const ws = wb.addWorksheet(t("report.sheet.summary"));
     const cols = [
       t("report.csv.file"), t("report.csv.date"), t("report.csv.wavelength"), t("report.csv.cable"),
-      t("report.csv.fiber"), t("report.info.fiberLength"), t("report.info.window"), t("report.info.pulse"),
-      t("report.info.events"), t("report.csv.operator"), "S/N", "CRC", t("params.integrity"),
-      t("report.info.notice"),
+      t("report.csv.fiber"), t(opts.units === "m" ? "report.info.fiberLengthM" : "report.info.fiberLength"),
+      t(opts.units === "m" ? "report.info.windowM" : "report.info.window"), t("report.info.pulse"),
+      t("report.info.events"),
     ];
+    // The operator column is off by default; it appears only when the report
+    // explicitly asks for it, like on the trace sheet.
+    if (opts.operator) cols.push(t("report.csv.operator"));
+    cols.push("S/N", "CRC", t("params.integrity"), t("report.info.notice"));
     ws.addRow(cols);
     styleHeader(ws.getRow(1));
     ws.columns = [
       { width: 34 }, { width: 20 }, { width: 16 }, { width: 14 }, { width: 10 },
-      { width: 18 }, { width: 16 }, { width: 12 }, { width: 10 }, { width: 24 }, { width: 16 },
-      { width: 24 }, { width: 26 }, { width: 42 },
+      { width: 18 }, { width: 16 }, { width: 12 }, { width: 10 },
+      ...(opts.operator ? [{ width: 24 }] : []),
+      { width: 16 }, { width: 24 }, { width: 26 }, { width: 42 },
     ];
     for (const m of models) {
       const fl = fiberLoss(m);
-      const row = ws.addRow([
+      const row = [
         m.file,
         fmtDate(m.date, opts.localTime),
         m.wavelengthNm,
@@ -359,13 +372,16 @@ export async function buildWorkbook(models, {
         distNumber(m.rangeM, opts.units),
         m.pulseNs.join("/"),
         m.events.length,
-        m.gen.operator,
+      ];
+      if (opts.operator) row.push(m.gen.operator);
+      row.push(
         m.sup.otdrSerial,
         checksumStateText(m.checksumState, t),
         integrityText(m.integrity, t),
         noticeText(m, lang) || "—",
-      ]);
-      row.eachCell((cell) => (cell.border = BORDER));
+      );
+      const added = ws.addRow(row);
+      added.eachCell((cell) => (cell.border = BORDER));
     }
     ws.views = [{ state: "frozen", ySplit: 1 }];
     addEventSummarySheet(wb, models, t, lang, opts.localTime, opts.units);
@@ -389,7 +405,8 @@ export async function writeWorkbook(path, models, opts) {
 
 // Loss between two events selected by number, type, distance or range,
 // including fibre attenuation of every span in between. Mirrors the extended
-// report for GPON sections.
+// report for GPON sections. The returned `rows` is the number of traces that
+// actually produced a data row; skipped traces are listed on the sheet.
 export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, lang = "ru", report = null } = {}) {
   const t = translator(lang);
   const opts = normalizeReportOptions(report);
@@ -397,6 +414,17 @@ export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, la
   wb.creator = "OpenSTV";
   wb.created = new Date();
   const ws = wb.addWorksheet(t("report.sheet.span"));
+  const logo = reportImage(opts.logo);
+  if (logo) {
+    const imageId = wb.addImage({ base64: logo.base64, extension: logo.extension });
+    ws.addImage(imageId, { tl: { col: 7.4, row: 0.1 }, ext: { width: 150, height: 56 } });
+  }
+  if (opts.headerText) {
+    const header = ws.addRow([opts.headerText]);
+    header.font = { bold: true, size: 12 };
+    header.alignment = { wrapText: true, vertical: "top" };
+    ws.mergeCells(header.number, 1, header.number, 11);
+  }
   const title = ws.addRow([
     t("report.title.span", {
       a: eventConditionLabel(eventA, lang),
@@ -404,7 +432,7 @@ export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, la
     }),
   ]);
   title.font = TITLE_FONT;
-  ws.mergeCells(title.number, 1, title.number, 10);
+  ws.mergeCells(title.number, 1, title.number, 11);
   ws.addRow([]);
 
   const header = ws.addRow([
@@ -415,20 +443,49 @@ export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, la
     t(opts.units === "m" ? "report.span.header.lengthM" : "report.span.header.lengthKm"),
     t("report.span.header.lossDb"),
     t("report.span.header.slope"),
+    t("report.span.header.note"),
   ]);
   styleHeader(header);
   ws.columns = [
     { width: 34 }, { width: 20 }, { width: 16 }, { width: 16 }, { width: 10 },
-    { width: 12 }, { width: 12 }, { width: 18 }, { width: 20 }, { width: 18 },
+    { width: 12 }, { width: 12 }, { width: 18 }, { width: 20 }, { width: 18 }, { width: 42 },
   ];
+
+  let rows = 0;
+  const skipped = [];
+  const incompleteText = (loss) =>
+    loss.incomplete
+      ? t("report.reason.incomplete", {
+          parts: loss.reasons
+            .map((r) =>
+              r.kind === "slope"
+                ? t("report.reason.incompleteSlope", { n: r.index })
+                : t("report.reason.incompleteEvent", { n: r.index })
+            )
+            .join(", "),
+        })
+      : "";
 
   for (const m of models) {
     const a = findEventByCondition(m.events, eventA);
     const b = findEventByCondition(m.events, eventB);
-    if (!a || !b || b.distanceM <= a.distanceM) continue;
-    const lenKm = (b.distanceM - a.distanceM) / 1000;
+    if (!a || !b) {
+      skipped.push({ file: m.file, reason: t(!a ? "report.span.skip.a" : "report.span.skip.b") });
+      continue;
+    }
+    if (b.distanceM <= a.distanceM) {
+      skipped.push({ file: m.file, reason: t("report.span.skip.order") });
+      continue;
+    }
     const loss = spanLossDb(m, a, b);
-    if (loss == null) continue;
+    if (loss.db == null) {
+      skipped.push({
+        file: m.file,
+        reason: t(fiberEndEvent(m) ? "report.span.skip.noData" : "report.span.skip.noEnd"),
+      });
+      continue;
+    }
+    const lenKm = (b.distanceM - a.distanceM) / 1000;
     const row = ws.addRow([
       m.file,
       fmtDate(m.date, opts.localTime),
@@ -438,12 +495,37 @@ export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, la
       distNumber(a.distanceM, opts.units),
       distNumber(b.distanceM, opts.units),
       distNumber(b.distanceM - a.distanceM, opts.units),
-      +loss.toFixed(3),
-      +(loss / Math.max(lenKm, 1e-9)).toFixed(3),
+      +loss.db.toFixed(3),
+      +(loss.db / Math.max(lenKm, 1e-9)).toFixed(3),
+      incompleteText(loss),
     ]);
     row.eachCell((cell) => (cell.border = BORDER));
+    rows++;
+  }
+
+  if (skipped.length) {
+    ws.addRow([]);
+    const head = ws.addRow([t("report.span.skipped")]);
+    head.font = LABEL_FONT;
+    for (const item of skipped) {
+      const row = ws.addRow([item.file, item.reason]);
+      row.eachCell((cell) => (cell.border = BORDER));
+    }
+  }
+  if (opts.extraInfo) {
+    ws.addRow([]);
+    const extra = ws.addRow([opts.extraInfo]);
+    extra.alignment = { wrapText: true, vertical: "top" };
+    ws.mergeCells(extra.number, 1, extra.number, 11);
+  }
+  if (opts.footerText) {
+    ws.addRow([]);
+    const footer = ws.addRow([opts.footerText]);
+    footer.alignment = { wrapText: true, vertical: "top" };
+    ws.mergeCells(footer.number, 1, footer.number, 11);
   }
   ws.views = [{ state: "frozen", ySplit: 3 }];
   const buf = await wb.xlsx.writeBuffer();
-  return writeFileExclusive(path, Buffer.from(buf));
+  const out = writeFileExclusive(path, Buffer.from(buf));
+  return { out, rows, skipped };
 }

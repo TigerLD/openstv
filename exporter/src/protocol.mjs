@@ -46,8 +46,15 @@ function traceSvg(model, t, width = 900, height = 260) {
   const trace = model.trace || [];
   if (trace.length < 2) return "";
   const pad = { l: 46, r: 12, t: 12, b: 26 };
-  const min = Math.min(...trace);
-  const max = Math.max(...trace);
+  // Math.min(...trace) overflows the call stack on long traces (millions of
+  // points), so the bounds are scanned in a loop.
+  let min = trace[0];
+  let max = trace[0];
+  for (let i = 1; i < trace.length; i++) {
+    const v = trace[i];
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
   const span = max - min || 1;
   const n = trace.length;
   const step = Math.max(1, Math.ceil(n / 1600));

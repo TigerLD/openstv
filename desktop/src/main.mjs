@@ -79,7 +79,7 @@ function log(message) {
 let mainWindow = null;
 let localServer = null;
 
-function createWindow(url) {
+function createWindow(url, openPath = null) {
   // Fit the screen: on a 1280x800 laptop a 920px-tall window would hang off the
   // bottom edge.
   const area = screen.getPrimaryDisplay().workAreaSize;
@@ -136,8 +136,41 @@ function createWindow(url) {
   win.webContents.session.setPermissionCheckHandler(() => false);
   win.webContents.on("will-attach-webview", (event) => event.preventDefault());
 
-  win.loadURL(url);
+  // A failed load or a crashed renderer would otherwise leave a blank window
+  // with no explanation. Show the same fatal dialog as a failed startup.
+  win.webContents.on("did-fail-load", (_event, code, description, target, isMainFrame) => {
+    if (!isMainFrame) return;
+    log(`did-fail-load: ${code} ${description} ${target}`);
+    showFatal(`cannot open the interface: ${description} (${code})`);
+  });
+  win.webContents.on("render-process-gone", (_event, details) => {
+    log(`render-process-gone: ${details?.reason ?? "unknown"}`);
+    showFatal(`the interface process stopped: ${details?.reason ?? "unknown"}`);
+  });
+
+  const target = openPath ? `${url}&open=${encodeURIComponent(openPath)}` : url;
+  win.loadURL(target).catch((e) => {
+    log(`loadURL failed: ${e?.message ?? e}`);
+    showFatal(`cannot open the interface: ${e?.message ?? e}`);
+  });
   return win;
+}
+
+// A .sor path on the command line (double-click, drag onto the exe, "Open
+// with") opens that trace. Electron passes the file name as a plain argument.
+function sorArgument(argv) {
+  for (const arg of argv.slice(1)) {
+    if (typeof arg === "string" && /\.sor$/i.test(arg)) return arg;
+  }
+  return null;
+}
+
+function openInWindow(path) {
+  if (!path || !mainWindow || mainWindow.isDestroyed()) return;
+  const text = JSON.stringify(String(path));
+  mainWindow.webContents
+    .executeJavaScript(`window.openstvOpenFile && window.openstvOpenFile(${text})`)
+    .catch((e) => log(`cannot open ${path}: ${e?.message ?? e}`));
 }
 
 // Native file dialogs. The local server asks for them through startGui's
@@ -221,7 +254,7 @@ async function boot() {
   }
   log(`server listening on ${port}`);
 
-  mainWindow = createWindow(started.url);
+  mainWindow = createWindow(started.url, sorArgument(process.argv));
   log("window created");
 }
 
@@ -245,12 +278,13 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.setAppUserModelId("ru.openstv.app");
 
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
     log("second instance signal -> focusing window");
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
+    openInWindow(sorArgument(argv));
   });
 
   app.whenReady().then(async () => {
@@ -288,5 +322,7 @@ if (!app.requestSingleInstanceLock()) {
 
   process.on("uncaughtException", (e) => {
     log(`uncaught: ${e?.stack ?? e}`);
+    showFatal(e?.message ?? String(e));
+    app.exit(1);
   });
 }

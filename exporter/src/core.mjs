@@ -15,7 +15,7 @@ export const SOR_EXT = new Set([".sor", ".msor", ".csor", ".trc"]);
 
 export function collect(
   paths,
-  { recursive = true, stat = statSync, readdir = readdirSync, joinPath = join } = {},
+  { recursive = true, stat = statSync, readdir = readdirSync, joinPath = join, warnings = [] } = {},
 ) {
   const out = [];
   for (const p of paths) {
@@ -27,13 +27,23 @@ export function collect(
       continue;
     }
     if (st.isDirectory()) {
-      for (const entry of readdir(abs, { withFileTypes: true })) {
+      let entries;
+      // "System Volume Information" and other system folders cannot be read
+      // without elevation. A scan must skip them and record why instead of
+      // aborting the whole batch.
+      try {
+        entries = readdir(abs, { withFileTypes: true });
+      } catch (e) {
+        warnings.push({ path: abs, error: e?.code || e?.message || String(e) });
+        continue;
+      }
+      for (const entry of entries) {
         const full = joinPath(abs, entry.name);
         if (entry.isDirectory()) {
           if (recursive) {
             // A recursive spread would overflow the stack on a folder with
             // hundreds of thousands of files; append one by one.
-            for (const file of collect([full], { recursive, stat, readdir, joinPath })) out.push(file);
+            for (const file of collect([full], { recursive, stat, readdir, joinPath, warnings })) out.push(file);
           }
         } else if (SOR_EXT.has(extname(entry.name).toLowerCase())) {
           out.push(full);
@@ -43,7 +53,7 @@ export function collect(
       out.push(abs);
     }
   }
-  return [...new Set(out)].sort();
+  return Array.from(new Set(out)).sort();
 }
 
 export function load(files) {
@@ -61,11 +71,13 @@ export function load(files) {
 }
 
 // Same, but keeps the source path next to each parsed model (GUI needs it).
-export function loadEntries(files) {
+// `trace: false` keeps only the metadata and events: a scan of thousands of
+// files must not hold every reflectogram in memory.
+export function loadEntries(files, { trace = true } = {}) {
   return files.map((file) => {
     try {
       const sor = parseSor(readFileSync(file));
-      return { path: file, model: toModel(sor, basename(file)) };
+      return { path: file, model: toModel(sor, basename(file), { trace }) };
     } catch (e) {
       return { path: file, error: e.message };
     }
@@ -96,24 +108,53 @@ export async function exportXlsx(out, models, lang = "ru", opts = {}) {
   return writeWorkbook(abs, models, { summary: models.length > 1, lang, ...opts });
 }
 
-export function exportCsv(out, models, lang = "ru") {
+export function exportCsv(out, models, lang = "ru", opts = {}) {
   const abs = resolve(out);
   mkdirSync(dirname(abs), { recursive: true });
-  return writeEventsCsv(abs, models, lang);
+  return writeEventsCsv(abs, models, lang, opts);
 }
 
 // "2025-01-31 10:20" / "2025-01-31T10:20:30" / "31.01.2025 10:20" — interpreted as UTC.
+// Date.UTC silently rolls invalid values over (2025-02-31 becomes March 3), so
+// every component is checked against the constructed date.
 export function parseDateArg(value, lang = "ru") {
   const s = String(value).trim();
+  const build = (y, mo, d, h, mi, se) => {
+    const year = Number(y);
+    const month = Number(mo);
+    const day = Number(d);
+    const hour = Number(h);
+    const minute = Number(mi);
+    const second = Number(se);
+    const bad = () => {
+      throw new Error(translator(lang)("core.badDate", { value }));
+    };
+    if (year < 1970 || year > 2105) bad();
+    if (month < 1 || month > 12) bad();
+    if (day < 1 || day > 31) bad();
+    if (hour > 23 || minute > 59 || second > 59) bad();
+    const dt = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+    if (
+      dt.getUTCFullYear() !== year ||
+      dt.getUTCMonth() !== month - 1 ||
+      dt.getUTCDate() !== day ||
+      dt.getUTCHours() !== hour ||
+      dt.getUTCMinutes() !== minute ||
+      dt.getUTCSeconds() !== second
+    ) {
+      bad();
+    }
+    return Math.floor(dt.getTime() / 1000);
+  };
   let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(s);
   if (m) {
     const [, y, mo, d, h = 0, mi = 0, se = 0] = m;
-    return Math.floor(Date.UTC(+y, +mo - 1, +d, +h, +mi, +se) / 1000);
+    return build(y, mo, d, h, mi, se);
   }
   m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?: (\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(s);
   if (m) {
     const [, d, mo, y, h = 0, mi = 0, se = 0] = m;
-    return Math.floor(Date.UTC(+y, +mo - 1, +d, +h, +mi, +se) / 1000);
+    return build(y, mo, d, h, mi, se);
   }
   throw new Error(translator(lang)("core.badDate", { value }));
 }
@@ -180,6 +221,7 @@ export function transformFiles(files, opts) {
     template,
     recalcCrc = false,
     dryRun = false,
+    mark = null,
     onProgress,
     lang = "ru",
   } = opts;
@@ -214,6 +256,7 @@ export function transformFiles(files, opts) {
 
       const edits = { ...fields };
       if (recalcCrc) edits.recalcCrc = true;
+      if (mark) edits.mark = { ...mark, date: mark.date ?? new Date().toISOString() };
       if (ior !== undefined && ior !== "") {
         const n = Number(ior);
         if (!(n > 1 && n < 2)) throw new Error(t("core.ior"));

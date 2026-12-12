@@ -24,6 +24,29 @@ export const DEFAULT_REPORT_OPTIONS = Object.freeze({
 const LOGO_RE = /^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=]+)$/;
 const MAX_LOGO_CHARS = 4 * 1024 * 1024;
 const MAX_TEXT = 2000;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// A data URL is validated before it reaches ExcelJS: the base64 length must be
+// a multiple of four, it must decode, and the bytes must really be the image
+// type named in the header. A truncated logo then becomes a clear 400 instead
+// of an exception in the middle of workbook generation.
+export function parseLogoDataUrl(input) {
+  if (input == null || input === "") return "";
+  if (typeof input !== "string") throw new Error("logo must be a string");
+  if (input.length > MAX_LOGO_CHARS) throw new Error("logo is larger than 4 MB");
+  const m = LOGO_RE.exec(input);
+  if (!m) throw new Error("logo must be a PNG or JPEG data URL");
+  const base64 = m[2];
+  if (base64.length % 4 !== 0) throw new Error("logo base64 length is not a multiple of 4");
+  const bytes = Buffer.from(base64, "base64");
+  if (bytes.length === 0) throw new Error("logo is empty");
+  const png = m[1].toLowerCase() === "png";
+  const signatureOk = png
+    ? bytes.length >= 8 && bytes.subarray(0, 8).equals(PNG_SIGNATURE)
+    : bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (!signatureOk) throw new Error(`logo is not a valid ${png ? "PNG" : "JPEG"} image`);
+  return input;
+}
 
 function asBool(value, fallback) {
   return typeof value === "boolean" ? value : fallback;
@@ -35,9 +58,16 @@ function asText(value) {
 
 export function normalizeReportOptions(input) {
   const src = input && typeof input === "object" ? input : {};
-  const logo = typeof src.logo === "string" && src.logo.length <= MAX_LOGO_CHARS && LOGO_RE.test(src.logo)
-    ? src.logo
-    : "";
+  let logo = "";
+  if (typeof src.logo === "string" && src.logo.trim()) {
+    try {
+      logo = parseLogoDataUrl(src.logo);
+    } catch {
+      // A bad logo is ignored here; the HTTP layer rejects it with a 400
+      // before a workbook is generated.
+      logo = "";
+    }
+  }
   return {
     startEnd: asBool(src.startEnd, DEFAULT_REPORT_OPTIONS.startEnd),
     thresholds: asBool(src.thresholds, DEFAULT_REPORT_OPTIONS.thresholds),

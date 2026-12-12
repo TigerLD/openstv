@@ -41,7 +41,7 @@ test("fibre loss uses the slope of the preceding event for each span", () => {
 
 test("span loss uses the slope of the event before the span", () => {
   // event 2: 0.1 + 0.2*1; event 3: 0.1 + 0.5*1
-  assert.ok(Math.abs(spanLossDb(model, model.events[0], model.events[2]) - 0.9) < 1e-9);
+  assert.ok(Math.abs(spanLossDb(model, model.events[0], model.events[2]).db - 0.9) < 1e-9);
 });
 
 test("a real trace with a long fibre and a missing end slope is not understated", () => {

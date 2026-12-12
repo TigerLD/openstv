@@ -55,7 +55,7 @@ function buildFxd(f) {
     Buffer.from("mt", "latin1"),
     u16(f.wavelengthNm),
     i32(0), // acquisition offset
-    i32(0), // acquisition offset distance
+    i32(f.acquisitionOffsetDistance ?? 0),
     u16(1),
     u16(f.pulseNs),
     u32(f.sampleSpacingRaw),
@@ -65,7 +65,8 @@ function buildFxd(f) {
     u32(f.numAverages ?? 0),
     u16(Math.round((f.averagingTimeS ?? 10) * 10)),
     u32(f.rangeRaw),
-    i32(0),
+    // Declared acquisition range in 100 m units, as real files write it.
+    i32(f.acquisitionRangeDistance ?? 0),
     i32(0), // front panel offset
     u16(f.noiseFloorLevel ?? 65535),
     i16(1000),
@@ -103,6 +104,20 @@ function buildData(raw, scaleRaw) {
 
 
 
+// A deterministic PRNG keeps generated traces (and the committed fixtures)
+// byte-for-byte reproducible. Math.random made every run different, so a
+// fixture's SHA-256 could not be verified in CI.
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
  * Build a synthetic OTDR trace.
  * @param {object} opts
@@ -119,6 +134,7 @@ export function createSor(opts = {}) {
   const resolutionM = rangeM / points;
   const metersPerRaw = 1e-4 * SOL_KM_PER_US / ior * 1000;
   const sampleSpacingRaw = Math.round((resolutionM / 1000) / SOL_KM_PER_US * ior * 1e8);
+  const random = mulberry32(Number(opts.seed) || 1);
 
   const userEvents = Array.isArray(opts.events) ? opts.events.slice() : [];
   userEvents.sort((a, b) => a.distanceM - b.distanceM);
@@ -159,7 +175,7 @@ export function createSor(opts = {}) {
       const weight = k === 0 ? 1 : 0.45 / Math.abs(k);
       level += p * weight;
     }
-    if (i > 3) level += (Math.random() * 2 - 1) * noiseDb;
+    if (i > 3) level += (random() * 2 - 1) * noiseDb;
     raw[i] = toRaw(level);
   }
 
@@ -242,7 +258,11 @@ export function createSor(opts = {}) {
         sampleSpacingRaw,
         numDataPoints: points,
         ior,
-        rangeRaw: Math.round(rangeM / 1000 * 1e5),
+        // KeyEvents and the Fxd range use the same raw distance unit:
+        // raw * 1e-4 * c / n. Storing rangeM/100 instead made the declared
+        // range disagree with the event positions.
+        rangeRaw: Math.round(rangeM / metersPerRaw),
+        acquisitionRangeDistance: Math.round(rangeM / 100),
         averagingTimeS: opts.averagingTimeS ?? 10,
       }),
     },

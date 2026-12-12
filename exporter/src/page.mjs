@@ -1161,8 +1161,12 @@ function renderParams(d) {
     ["Показатель преломления", p.ior.toFixed(4)],
     ["Накоплений", p.numAverages],
     ["Время накопления", p.averagingTimeS ? p.averagingTimeS.toFixed(1) + " с" : "—"],
-    ["Полные потери", d.summary && d.summary.totalLossDb > 0 ? d.summary.totalLossDb.toFixed(3) + " дБ" : "—"],
-    ["Сводка прибора", d.params.summaryStale ? d.params.summaryNotice : "приборная, без правок"],
+    ["Полные потери", p.mainLossDb == null ? "—" : p.mainLossDb.toFixed(3) + " дБ"],
+    ["Сводка прибора", p.summaryStale
+      ? p.summaryNotice
+      : p.instrumentLossDb == null
+        ? "сводка прибором не записана"
+        : "приборная, без правок"],
     ["Прибор", [p.supplier, p.otdr].filter(function (v) { return v && v.trim(); }).join(" ") || "—"],
     ["Серийный номер", p.otdrSerial || "—"],
     ["ПО", p.software || "—"],
@@ -2954,6 +2958,18 @@ async function loadProfile() {
 loadProfile();
 renderRegistries();
 
+// A .sor double-click starts the desktop shell with ?open=<path>, and a second
+// double-click forwards the path to the running window. Both end up here.
+window.openstvOpenFile = function (path) {
+  if (typeof path === "string" && path) scanFiles([path]);
+};
+(function openFromQuery() {
+  try {
+    var requested = new URLSearchParams(location.search).get("open");
+    if (requested) scanFiles([requested]);
+  } catch (e) {}
+})();
+
 // "Keep the previous version" is stored on disk, not in localStorage: the NSIS
 // launcher reads the marker before the interface starts, so a browser setting
 // would be too late. The checkbox is hidden when the launcher is unavailable.
@@ -3317,6 +3333,7 @@ const PAGE_EN = [
   ["Время накопления", "Averaging time"],
   ["Полные потери", "Total loss"],
   ["Сводка прибора", "Instrument summary"],
+  ["сводка прибором не записана", "instrument summary not written"],
   ["приборная, без правок", "instrument, unedited"],
   ["Длина окна данных", "Data window length"],
   ["Длина по данным прибора (n)", "Length from the instrument (n)"],

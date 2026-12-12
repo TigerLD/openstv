@@ -325,11 +325,12 @@ test("P2: GUID and token files are created private", { skip: process.platform ==
 });
 
 test("P2: --key=value and -- keep values and paths intact", () => {
-  const { positional, flags } = parseArgs(["--out=--strange.sor", "--fiber-id", "--next", "--", "--cli", "drop.sor"]);
+  const { positional, flags } = parseArgs(["--out=--strange.sor", "--next", "--", "--cli", "drop.sor"]);
   assert.equal(flags.out, "--strange.sor");
-  assert.equal(flags["fiber-id"], true);
   assert.equal(flags.next, true);
   assert.deepEqual(positional, ["--cli", "drop.sor"]);
+  // A value flag must not silently become a boolean (P1.16).
+  assert.throws(() => parseArgs(["--fiber-id", "--next"]), /нужно значение/);
 });
 
 test("P2: a generated trace ends with a reflective far-end event", () => {

@@ -93,11 +93,11 @@ test("after an event-loss edit the reports say the instrument summary is stale",
   assert.ok(values.some((v) => typeof v === "string" && /сводка прибора не пересчитана/i.test(v)));
 });
 
-test("a crop does not claim the summary is stale", () => {
+test("a crop marks the instrument summary as stale", () => {
   const patched = rewriteSor(small, {
     mark: { version: "1.3.4", date: "2026-12-01T00:00:00.000Z", operations: "обрезка" },
   });
   const model = toModel(parseSor(patched), "cropped.sor");
-  assert.equal(summaryNotRecalculated(model), false);
-  assert.doesNotMatch(buildProtocol([model], { kind: "rd-4" }), /сводка прибора не пересчитана/i);
+  assert.equal(summaryNotRecalculated(model), true);
+  assert.match(buildProtocol([model], { kind: "rd-4" }), /сводка прибора не пересчитана/i);
 });

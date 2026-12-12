@@ -214,9 +214,10 @@ Function .onInstSuccess
     StrCpy $Params $Params "" 3
     StrCpy $Params "--cli$Params"
   cli_mode:
-    ; NSIS ExecWait does not inherit std handles. A console-subsystem cmd does
-    ; attach to our console and passes its handles on to Electron, so the CLI
-    ; output and exit code reach the caller.
-    ExecWait '"$SYSDIR\cmd.exe" /c ""$INSTDIR\OpenSTV.exe" $Params"' $R1
+    ; The command line runs in the same console. The launcher is a console
+    ; subsystem executable and starts OpenSTV.exe directly, so the arguments
+    ; are never parsed by cmd.exe: characters like ^ & | < > % and quotes are
+    ; passed through as ordinary argument bytes and cannot inject a command.
+    ExecWait '"$INSTDIR\OpenSTV.exe" $Params' $R1
     SetErrorLevel $R1
 FunctionEnd

@@ -14,6 +14,7 @@ import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { VERSION } from "../exporter/src/version.mjs";
 
 const here = import.meta.dirname;
 const linuxMode = process.argv.includes("--linux") || (process.platform === "linux" && !process.argv.includes("--win"));
@@ -24,7 +25,13 @@ const appOutDir = join(here, "build", "out", "win-unpacked");
 const exePath = join(distDir, "OpenSTV.exe");
 const icon = join(here, "app", "icon.ico");
 const nsiPath = join(here, "launcher", "openstv.nsi");
-const version = JSON.parse(readFileSync(join(here, "package.json"), "utf8")).version;
+// Version comes from one source; the desktop manifest must agree with it.
+const manifestVersion = JSON.parse(readFileSync(join(here, "package.json"), "utf8")).version;
+if (manifestVersion !== VERSION) {
+  console.error(`version mismatch: desktop/package.json has ${manifestVersion}, exporter/src/version.mjs has ${VERSION}`);
+  process.exit(1);
+}
+const version = VERSION;
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: here, stdio: "inherit", ...options });

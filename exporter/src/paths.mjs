@@ -5,7 +5,7 @@
 // allowed root (dangling link, link loop, non-directory in the middle, access
 // error) becomes null, and null is never allowed.
 import { lstatSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, parse, resolve, sep } from "node:path";
 
 // A missing path is not a link; every other lstat failure is reported to the
 // caller, which turns it into "not allowed".
@@ -70,10 +70,30 @@ export function normPath(p) {
   return process.platform === "win32" ? abs.toLowerCase() : abs;
 }
 
-export function allowPath(allowed, p) {
-  if (!allowed || p == null || p === "") return;
+// A filesystem root ("C:\", "E:\", "/", "\\server\share\") is never implied by
+// a typed folder: allowing it would expose the whole disk to the local API.
+// parse().root is used instead of stripping separators, which turned "C:\"
+// into the drive-relative "C:".
+export function diskRoot(p) {
+  return parse(resolve(String(p))).root;
+}
+
+export function isDiskRoot(p) {
+  const abs = resolve(String(p));
+  const root = parse(abs).root;
+  if (!root) return false;
+  return abs === root || abs === root.replace(/[\\/]+$/, "");
+}
+
+export function allowPath(allowed, p, { confirmRoot = false } = {}) {
+  if (!allowed || p == null || p === "") return false;
+  if (!confirmRoot && isDiskRoot(p)) return false;
   const abs = normPath(p);
-  if (abs != null) allowed.add(abs);
+  if (abs != null) {
+    allowed.add(abs);
+    return true;
+  }
+  return false;
 }
 
 export function isInside(root, abs) {

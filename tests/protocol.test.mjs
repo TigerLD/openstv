@@ -40,7 +40,7 @@ test("rd-6 shows the norm column it uses for the verdict", () => {
 test("protocol prefers the instrument total and says so", () => {
   const instrumented = {
     ...model,
-    summary: { ...model.summary, totalLossDb: 1.234, totalLossSource: "instrument" },
+    summary: { ...model.summary, instrumentTotalLossDb: 1.234, totalLossSource: "instrument" },
   };
   const html = buildProtocol([instrumented], { kind: "rd-4" });
   assert.match(html, /1\.23/);
@@ -64,7 +64,7 @@ test("protocol length is the far-end event, not the data window", () => {
 test("protocol prints computed and instrument losses with their source", () => {
   const instrumented = {
     ...model,
-    summary: { ...model.summary, totalLossDb: 1.234, totalLossSource: "instrument" },
+    summary: { ...model.summary, instrumentTotalLossDb: 1.234, totalLossSource: "instrument" },
   };
   const html = buildProtocol([instrumented], { kind: "rd-4" });
   assert.match(html, /расчётное 0\.375 дБ \(события и наклон\)/);
