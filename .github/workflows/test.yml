@@ -90,7 +90,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sha256sum -c tests/fixtures-public.sha256 --ignore-missing
+          # The list stores bare file names, so run from the download folder.
+          cd tests/fixtures-public
+          sha256sum -c ../fixtures-public.sha256 --ignore-missing
       - run: npm test
 
   build-linux:

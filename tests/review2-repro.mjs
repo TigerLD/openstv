@@ -658,6 +658,7 @@ test("P2.21: the Windows CI job builds the launcher and refuses skipped critical
   assert.match(workflow, /--cli --help/);
   assert.match(workflow, /skipped 0/);
   assert.match(workflow, /fixtures-public\.sha256/);
+  assert.match(workflow, /cd tests\/fixtures-public/, "the checksum check runs where the files are");
   assert.ok(existsSync(join(here, "desktop-cdp.test.mjs")), "the CDP smoke test exists");
 });
 
