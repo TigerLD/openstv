@@ -188,6 +188,9 @@ if (!existsSync(join(appOutDir, "OpenSTV.exe"))) {
 }
 
 console.log("[4/4] building dist/OpenSTV.exe (NSIS launcher)");
+// A fresh checkout has no dist folder, and makensis will not create it:
+// without this it fails with "Can't open output file".
+mkdirSync(distDir, { recursive: true });
 const makensis =
   process.env.NSIS ??
   findMakensis(join(here, ".cache", "builder", "nsis-3.0.4.1")) ??

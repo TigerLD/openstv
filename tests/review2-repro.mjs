@@ -665,6 +665,14 @@ test("P2.21: the Windows CI job builds the launcher and refuses skipped critical
   assert.ok(existsSync(join(here, "desktop-cdp.test.mjs")), "the CDP smoke test exists");
 });
 
+test("P2.21: the launcher build creates dist before makensis runs", () => {
+  const build = readFileSync(join(repo, "desktop", "build.mjs"), "utf8");
+  const mkdir = build.indexOf("mkdirSync(distDir");
+  const makensis = build.indexOf("run(makensis");
+  assert.ok(mkdir >= 0, "the build creates the dist folder");
+  assert.ok(makensis > mkdir, "the folder exists before makensis writes the exe");
+});
+
 // ---- P2.22: version, licence, anonymiser and reproducible fixtures --------
 
 test("P2.22: the version has one source and the licence ships with the app", () => {
