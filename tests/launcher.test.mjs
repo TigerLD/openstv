@@ -15,6 +15,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -99,6 +100,23 @@ function buildLauncher() {
   );
   assert.equal(result.status, 0, `makensis failed: ${result.stdout ?? ""}${result.stderr ?? ""}`);
   assert.ok(existsSync(launcher), "launcher was built");
+  // build.mjs turns the console launcher on with the same PE edit; without it
+  // the test would exercise a GUI-subsystem binary that Windows starts
+  // differently from the shipped one.
+  useConsoleSubsystem(launcher);
+}
+
+// The launcher must reach a console (see the CLI output test), and build.mjs
+// flips the PE subsystem from 2 to 3 after makensis. Keep the test binary in
+// the same shape.
+function useConsoleSubsystem(file) {
+  const buf = readFileSync(file);
+  const peOffset = buf.readUInt32LE(0x3c);
+  const subsystemOffset = peOffset + 0x5c;
+  if (buf.readUInt16LE(subsystemOffset) === 2) {
+    buf.writeUInt16LE(3, subsystemOffset);
+    writeFileSync(file, buf);
+  }
 }
 
 function runLauncher() {
@@ -170,4 +188,18 @@ test("the keep-previous marker stops the cleanup", { skip }, () => {
   writeFileSync(join(installRoot, "keep-previous"), "1\n", "utf8");
   runLauncher();
   assert.ok(existsSync(old), "1.6.0 stays when the marker is present");
+});
+
+test("the launcher forwards the CLI output and the exit code", { skip }, () => {
+  prepare();
+  const current = makeVersion("1.7.1");
+  // robocopy prints its usage to stdout and returns 16: a stand-in that
+  // proves both halves of the contract without Electron.
+  copyFileSync(
+    join(process.env.SystemRoot ?? "C:\\Windows", "System32", "robocopy.exe"),
+    join(current, "OpenSTV.exe"),
+  );
+  const result = spawnSync(launcher, ["--cli", "--help"], { encoding: "utf8", timeout: 120000 });
+  assert.equal(result.status, 16, `the child's exit code is returned: ${result.stdout ?? ""}${result.stderr ?? ""}`);
+  assert.match(result.stdout ?? "", /\/COPY:DAT/, "the child's stdout reaches the caller");
 });

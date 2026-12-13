@@ -214,10 +214,40 @@ Function .onInstSuccess
     StrCpy $Params $Params "" 3
     StrCpy $Params "--cli$Params"
   cli_mode:
-    ; The command line runs in the same console. The launcher is a console
-    ; subsystem executable and starts OpenSTV.exe directly, so the arguments
-    ; are never parsed by cmd.exe: characters like ^ & | < > % and quotes are
-    ; passed through as ordinary argument bytes and cannot inject a command.
-    ExecWait '"$INSTDIR\OpenSTV.exe" $Params' $R1
-    SetErrorLevel $R1
+    ; ExecWait drops the launcher's standard handles, so the CLI output would
+    ; be lost. CreateProcessW with bInheritHandles = TRUE hands our console
+    ; (or pipe) handles to the child, and the launcher waits for it and returns
+    ; its exit code. The command line goes straight to CreateProcessW, never
+    ; through cmd.exe, so ^ & | < > % and quotes stay ordinary argument bytes.
+    ; It is copied into a TCHAR buffer because System::Call would otherwise
+    ; parse the embedded quotes.
+    ;
+    ; STARTUPINFO (32-bit): cb, lpReserved, lpDesktop, lpTitle, dwX..dwFill,
+    ; dwFlags = STARTF_USESHOWWINDOW, wShowWindow = SW_HIDE, cbReserved2,
+    ; lpReserved2 and the three unset std handles.
+    System::Call '*(i 68, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 1, i 0, i 0, i 0, i 0, i 0) p .R4'
+    System::Alloc 16
+    Pop $R5
+    StrCpy $R6 '"$INSTDIR\OpenSTV.exe" $Params'
+    System::Call '*(&t4096 R6) p .R7'
+    System::Call 'kernel32::CreateProcessW(p 0, p $R7, p 0, p 0, i 1, i 0, p 0, p 0, p $R4, p $R5) i .R6 ?e'
+    Pop $R8
+    StrCmp $R6 0 cli_failed
+    System::Call '*$R5(p .R0, p .R1)'
+    System::Call 'kernel32::WaitForSingleObject(p $R0, i 0xFFFFFFFF)'
+    System::Call 'kernel32::GetExitCodeProcess(p $R0, *i .R9)'
+    System::Call 'kernel32::CloseHandle(p $R0)'
+    System::Call 'kernel32::CloseHandle(p $R1)'
+    System::Free $R7
+    System::Free $R5
+    System::Free $R4
+    SetErrorLevel $R9
+    Return
+
+  cli_failed:
+    DetailPrint "OpenSTV: cannot start the command line (error $R8)"
+    System::Free $R7
+    System::Free $R5
+    System::Free $R4
+    SetErrorLevel 2
 FunctionEnd

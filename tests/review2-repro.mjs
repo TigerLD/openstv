@@ -569,8 +569,10 @@ test("P1.17: the NSIS launcher passes $Params directly to OpenSTV.exe", () => {
   const nsi = readFileSync(join(repo, "desktop", "launcher", "openstv.nsi"), "utf8");
   const code = nsi.split(/\r?\n/).filter((line) => !line.trim().startsWith(";")).join("\n");
   assert.doesNotMatch(code, /cmd\.exe/i, "no shell interprets the parameters");
-  assert.match(code, /ExecWait/);
+  assert.match(code, /CreateProcessW/, "the child is started directly");
+  assert.match(code, /bInheritHandles|i 1, i 0/, "the child inherits the console handles");
   assert.match(code, /\$Params/);
+  assert.doesNotMatch(code, /ExecWait/, "ExecWait loses the launcher's standard handles");
 });
 
 // ---- P2.19: operation codes and the stale-summary notice -----------------
