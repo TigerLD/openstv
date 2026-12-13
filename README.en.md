@@ -13,6 +13,33 @@ contains none of its code, assets, texts or icons. The SOR format is implemented
 from the public Telcordia SR-4731 specification and files provided by the user.
 Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## What's new in 1.7.2
+
+- Second-review fixes: computed loss is marked "needs review" when the event
+  sum and slope disagree with the instrument summary; "Total loss" comes from
+  the model, and the instrument summary is marked stale after an edit.
+- SOR writes: `SupParams.other` gets an operation/version mark
+  ("modified by OpenSTV 1.7.2, …"); CRC is verified against the re-read file;
+  files with no stored CRC and no recalculation say so in the report.
+- Reports and CSV: length and window headers follow the selected units; CSV
+  marks a simulated/modified trace and a not-recomputed summary and states UTC
+  explicitly; report options reach the summary sheets and the span report, and
+  "Operator" is hidden by default.
+- Large data: the trace is a `Float64Array`, the SVG chart and folder walk no
+  longer overflow the stack (checked with 2M points and 200k files), and
+  `/api/scan` no longer ships the trace itself.
+- API and UI: the logo is validated before upload, Excel errors return 500 and
+  close the request, `/api/span` returns report rows, and scanning a drive root
+  requires explicit confirmation.
+- Tools: the generator writes consistent distance fields (round-trip ±0.1%);
+  Excel sheet names are cut by code points; `relayoutEvents` updates every
+  neighbour reference; value flags without a value and malformed dates are
+  errors instead of silent defaults.
+- The Windows launcher forwards the child CLI's stdout/stderr and exit code
+  (without `cmd.exe`); one version source, `LICENSE` and
+  `THIRD-PARTY-NOTICES.md` in the package; the anonymizer clears `fiberId`,
+  `SupParams.other` and `cableCodeFiberType`.
+
 ## What's new in 1.7.1
 
 - Interface settings and custom registry entries live in profile files
@@ -205,9 +232,9 @@ Ready-to-use files are in [Releases](https://github.com/TigerLD/openstv/releases
 
 | File | Purpose |
 |---|---|
-| `OpenSTV-1.7.1-win64.exe` | desktop app with its own Windows window (the only variant) |
-| `OpenSTV-1.7.1.AppImage` | Linux: the same app without installation (needs FUSE 2) |
-| `openstv-desktop_1.7.1_amd64.deb` | Linux: package for Debian/Ubuntu |
+| `OpenSTV-1.7.2-win64.exe` | desktop app with its own Windows window (the only variant) |
+| `OpenSTV-1.7.2.AppImage` | Linux: the same app without installation (needs FUSE 2) |
+| `openstv-desktop_1.7.2_amd64.deb` | Linux: package for Debian/Ubuntu |
 
 There are no separate `*-browser.exe` or `*-cli.exe` files in the release any
 more. The command line is available in the main file:
@@ -216,7 +243,7 @@ standalone SEA build can be built manually (`exporter/build.mjs`) and are not
 part of the release.
 
 Nothing needs to be installed. On the first run the desktop version unpacks
-into `%LOCALAPPDATA%\OpenSTV\1.7.1`; subsequent launches are instant.
+into `%LOCALAPPDATA%\OpenSTV\1.7.2`; subsequent launches are instant.
 The files are unsigned, so Windows SmartScreen may show a warning.
 
 ## Features
