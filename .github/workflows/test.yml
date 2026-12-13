@@ -185,6 +185,10 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci --prefix exporter --ignore-scripts --no-audit --no-fund
       - run: npm ci --prefix desktop --no-audit --no-fund
+      # npm may hold back lifecycle scripts it has not been told to allow, and
+      # then electron has no binary. The CDP smoke test needs it.
+      - name: Install the Electron binary
+        run: node desktop/node_modules/electron/install.js
       - run: node tests/make-fixtures.mjs
       # build.mjs finds makensis in PATH / Program Files.
       - name: Install NSIS

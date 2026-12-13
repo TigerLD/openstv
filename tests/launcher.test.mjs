@@ -58,8 +58,20 @@ function makensis() {
     const full = join(dir, "makensis.exe");
     if (existsSync(full)) return full;
   }
-  const programFiles = join(process.env.ProgramFiles ?? "C:\\Program Files (x86)", "NSIS", "makensis.exe");
-  return existsSync(programFiles) ? programFiles : null;
+  // NSIS from `choco install nsis` lands in Program Files (x86) even on a
+  // 64-bit runner, so every Program Files flavour has to be checked.
+  for (const base of [
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+    process.env.ProgramW6432,
+    "C:\\Program Files",
+    "C:\\Program Files (x86)",
+  ]) {
+    if (!base) continue;
+    const full = join(base, "NSIS", "makensis.exe");
+    if (existsSync(full)) return full;
+  }
+  return null;
 }
 
 const build = process.platform === "win32" ? makensis() : null;

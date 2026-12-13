@@ -20,7 +20,9 @@ const electron =
     ? join(repo, "desktop", "node_modules", "electron", "dist", "electron.exe")
     : join(repo, "desktop", "node_modules", "electron", "dist", "electron");
 const enabled = process.env.OPENSTV_CDP === "1" && existsSync(electron);
-const skip = enabled ? false : "set OPENSTV_CDP=1 after npm ci --prefix desktop to run the CDP smoke test";
+const skip = enabled
+  ? false
+  : `set OPENSTV_CDP=1 and install Electron (node desktop/node_modules/electron/install.js); looked for ${electron}`;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
