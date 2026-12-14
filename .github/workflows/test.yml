@@ -203,6 +203,23 @@ jobs:
           Write-Host $out
           if ($code -ne 0) { throw "OpenSTV.exe --cli --help exited $code" }
           if ($out -notmatch "OpenSTV") { throw "no help text from the bundled CLI" }
+      # The launcher builds the child command line itself and hands it to
+      # CreateProcessW, so characters that cmd.exe would treat as syntax must
+      # arrive as ordinary argument bytes. `inspect` prints the cable field
+      # back, which proves the round trip.
+      - name: The launcher keeps metacharacters and spaces in arguments
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP "openstv-args"
+          New-Item -ItemType Directory -Force $work | Out-Null
+          $cable = 'a & b | c > d < e ^ f % g h i'
+          $src = (Resolve-Path tests\fixtures\small.sor).Path
+          & .\desktop\dist\OpenSTV.exe --cli transform --out-dir $work --cable $cable $src
+          if ($LASTEXITCODE -ne 0) { throw "transform through the launcher exited $LASTEXITCODE" }
+          $out = (& .\desktop\dist\OpenSTV.exe --cli inspect (Join-Path $work "small.sor")) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "inspect through the launcher exited $LASTEXITCODE" }
+          if ($out -notlike "*$cable*") { Write-Host $out; throw "an argument lost characters" }
+          Write-Host "metacharacters survived the launcher"
       - name: Critical Windows tests (no skips)
         shell: pwsh
         env:

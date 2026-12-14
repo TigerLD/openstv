@@ -117,29 +117,34 @@ async function cmdTransform(files, flags) {
     }
   }
 
-  const result = transformFiles(files, {
-    outDir: String(outDir),
-    dateTs,
-    shiftDays: flags["shift-days"],
-    fiberStart: flags["fiber-start"],
-    fiberId: flags["fiber-id"],
-    cable: flags.cable,
-    operator: flags.operator,
-    locationA: flags["location-a"],
-    locationB: flags["location-b"],
-    comment: flags.comment,
-    ior: flags.ior,
-    pulseNs: flags.pulse,
-    averagingTimeS: flags.averaging,
-    template: flags["name-template"],
-    recalcCrc: !!flags["recalc-crc"],
-    dryRun,
-    mark: { version: VERSION, date: new Date().toISOString(), operations: "transform" },
-    onProgress: (_i, _total, item) => {
-      if (quiet) return;
-      if (item && item.ok) console.log(`${dryRun ? "plan" : "ok  "} ${basename(item.file)} -> ${item.out}`);
-    },
-  });
+  let result;
+  try {
+    result = transformFiles(files, {
+      outDir: String(outDir),
+      dateTs,
+      shiftDays: flags["shift-days"],
+      fiberStart: flags["fiber-start"],
+      fiberId: flags["fiber-id"],
+      cable: flags.cable,
+      operator: flags.operator,
+      locationA: flags["location-a"],
+      locationB: flags["location-b"],
+      comment: flags.comment,
+      ior: flags.ior,
+      pulseNs: flags.pulse,
+      averagingTimeS: flags.averaging,
+      template: flags["name-template"],
+      recalcCrc: !!flags["recalc-crc"],
+      dryRun,
+      mark: { version: VERSION, date: new Date().toISOString(), operations: "transform" },
+      onProgress: (_i, _total, item) => {
+        if (quiet) return;
+        if (item && item.ok) console.log(`${dryRun ? "plan" : "ok  "} ${basename(item.file)} -> ${item.out}`);
+      },
+    });
+  } catch (e) {
+    fatal(e.message);
+  }
 
   for (const e of result.errors) console.error(`[skip] ${basename(e.file)}: ${e.error}`);
   for (const w of result.warnings ?? []) console.error(`[warn] ${basename(w.file)}: ${w.warning}`);

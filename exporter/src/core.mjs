@@ -199,6 +199,26 @@ export function sanitizeFileName(name) {
   return out || "trace";
 }
 
+// Numeric transform options arrive either from the CLI (as strings) or from the
+// JSON API (any JSON value). Number(true) is 1 and Number("abc") is NaN, so a
+// bare flag used to become a silent 1 ns pulse or a 1970 date. Booleans and
+// non-finite values are rejected before any file is touched.
+function transformNumber(value, flag, t) {
+  if (value === undefined || value === "" || value === null) return undefined;
+  if (typeof value === "boolean") throw new Error(t("core.needValue", { flag }));
+  const n = Number(value);
+  if (!Number.isFinite(n)) throw new Error(t("core.needValue", { flag }));
+  return n;
+}
+
+function transformDate(value, t) {
+  if (value === undefined || value === "" || value === null) return undefined;
+  if (typeof value === "boolean" || typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(t("core.needValue", { flag: "--date" }));
+  }
+  return value;
+}
+
 /**
  * Batch-edit metadata of SOR v2 files into a separate directory.
  * @returns {{written:number, planned:Array, errors:Array, target:string}}
@@ -227,6 +247,16 @@ export function transformFiles(files, opts) {
   } = opts;
 
   const t = translator(lang);
+  const iorValue = transformNumber(ior, "--ior", t);
+  if (iorValue !== undefined && !(iorValue > 1 && iorValue < 2)) throw new Error(t("core.ior"));
+  const pulseValue = transformNumber(pulseNs, "--pulse", t);
+  if (pulseValue !== undefined && !(pulseValue > 0 && pulseValue <= 100000)) throw new Error(t("core.pulse"));
+  const averagingValue = transformNumber(averagingTimeS, "--averaging", t);
+  if (averagingValue !== undefined && !(averagingValue > 0 && averagingValue <= 86400)) throw new Error(t("core.averaging"));
+  const shiftValue = transformNumber(shiftDays, "--shift-days", t);
+  const fiberStartValue = transformNumber(fiberStart, "--fiber-start", t);
+  const dateValue = transformDate(dateTs, t);
+
   const target = resolve(outDir);
   if (!dryRun) mkdirSync(target, { recursive: true });
 
@@ -257,32 +287,14 @@ export function transformFiles(files, opts) {
       const edits = { ...fields };
       if (recalcCrc) edits.recalcCrc = true;
       if (mark) edits.mark = { ...mark, date: mark.date ?? new Date().toISOString() };
-      if (ior !== undefined && ior !== "") {
-        const n = Number(ior);
-        if (!(n > 1 && n < 2)) throw new Error(t("core.ior"));
-        edits.ior = n;
+      if (iorValue !== undefined) edits.ior = iorValue;
+      if (pulseValue !== undefined) edits.pulseNs = pulseValue;
+      if (averagingValue !== undefined) edits.averagingTimeS = averagingValue;
+      if (dateValue !== undefined) edits.timestamp = dateValue;
+      else if (shiftValue !== undefined && meta.timestamp != null) {
+        edits.timestamp = meta.timestamp + Math.round(shiftValue * 86400);
       }
-      if (pulseNs !== undefined && pulseNs !== "") {
-        const n = Number(pulseNs);
-        if (!(n > 0 && n <= 100000)) throw new Error(t("core.pulse"));
-        edits.pulseNs = n;
-      }
-      if (averagingTimeS !== undefined && averagingTimeS !== "") {
-        const n = Number(averagingTimeS);
-        if (!(n > 0 && n <= 86400)) throw new Error(t("core.averaging"));
-        edits.averagingTimeS = n;
-      }
-      if (dateTs !== undefined) edits.timestamp = dateTs;
-      else if (shiftDays !== undefined && shiftDays !== "") {
-        const days = Number(shiftDays);
-        if (!Number.isFinite(days)) throw new Error(t("core.shift"));
-        if (meta.timestamp != null) edits.timestamp = meta.timestamp + Math.round(days * 86400);
-      }
-      if (fiberStart !== undefined && fiberStart !== "") {
-        const start = Number(fiberStart);
-        if (!Number.isFinite(start)) throw new Error(t("core.fiberStart"));
-        edits.fiberId = String(start + index);
-      }
+      if (fiberStartValue !== undefined) edits.fiberId = String(fiberStartValue + index);
       if (fiberId !== undefined && fiberId !== "") edits.fiberId = String(fiberId);
 
       const srcName = basename(file, extname(file));

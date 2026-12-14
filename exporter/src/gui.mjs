@@ -650,7 +650,10 @@ async function handle(req, res, opts = {}) {
     if (!isAllowed(opts.allowed, outDir)) return denyPath(res, t);
 
     let dateTs;
-    if (body.date) {
+    if (body.date !== undefined && body.date !== "") {
+      if (typeof body.date === "boolean" || (typeof body.date === "number" && !Number.isFinite(body.date))) {
+        return sendJson(res, 400, { error: t("core.needValue", { flag: "--date" }) });
+      }
       try {
         dateTs = parseDateArg(body.date, lang);
       } catch (e) {
@@ -658,26 +661,31 @@ async function handle(req, res, opts = {}) {
       }
     }
 
-    const result = transformFiles(files, {
-      outDir,
-      dateTs,
-      shiftDays: body.shiftDays,
-      fiberStart: body.fiberStart,
-      fiberId: body.fiberId,
-      cable: body.cable,
-      operator: body.operator,
-      locationA: body.locationA,
-      locationB: body.locationB,
-      comment: body.comment,
-      ior: body.ior,
-      pulseNs: body.pulseNs,
-      averagingTimeS: body.averagingTimeS,
-      template: body.template,
-      recalcCrc: !!body.recalcCrc,
-      dryRun: !!body.dryRun,
-      mark: { version: VERSION, operations: "transform" },
-      lang,
-    });
+    let result;
+    try {
+      result = transformFiles(files, {
+        outDir,
+        dateTs,
+        shiftDays: body.shiftDays,
+        fiberStart: body.fiberStart,
+        fiberId: body.fiberId,
+        cable: body.cable,
+        operator: body.operator,
+        locationA: body.locationA,
+        locationB: body.locationB,
+        comment: body.comment,
+        ior: body.ior,
+        pulseNs: body.pulseNs,
+        averagingTimeS: body.averagingTimeS,
+        template: body.template,
+        recalcCrc: !!body.recalcCrc,
+        dryRun: !!body.dryRun,
+        mark: { version: VERSION, operations: "transform" },
+        lang,
+      });
+    } catch (e) {
+      return sendJson(res, 400, { error: e.message });
+    }
     return sendJson(res, 200, {
       written: body.dryRun ? result.planned.length : result.written,
       target: result.target,

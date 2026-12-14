@@ -301,12 +301,35 @@ function addEventSummarySheet(wb, models, t, lang, localTime = false, units = "k
   return ws;
 }
 
-// Excel limits sheet names to 31 characters, but a JS string is UTF-16: slicing
-// it may cut an emoji or a CJK character in half and leave a lone surrogate,
-// which ExcelJS then writes as a broken name. Cut by code points instead.
-function cutPoints(text, max) {
-  const points = Array.from(text);
-  return points.length <= max ? text : points.slice(0, max).join("");
+// Excel limits sheet names to 31 characters and measures them in UTF-16 code
+// units (ExcelJS uses String.length), so the cut must be made in units, not in
+// code points. A 31-unit cut may land in the middle of a surrogate pair (an
+// emoji), so the high half is dropped instead of copied alone. Lone surrogates
+// that came in with the file name are removed for the same reason: ExcelJS
+// would truncate the name again and leave a broken character.
+function stripLoneSurrogates(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += text[i] + text[i + 1];
+        i += 1;
+      }
+    } else if (code < 0xdc00 || code > 0xdfff) {
+      out += text[i];
+    }
+  }
+  return out;
+}
+
+function cutUnits(text, max) {
+  if (text.length <= max) return text;
+  let end = max;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return text.slice(0, end);
 }
 
 export function safeSheetName(name, used = new Set(), t = translator("ru")) {
@@ -314,13 +337,14 @@ export function safeSheetName(name, used = new Set(), t = translator("ru")) {
   base = base.replace(/\.[^.]+$/, "").trim() || t("report.sheet.defaultName");
   base = base.replace(/[\\/?*[\]:]/g, "_").replace(/[\u0000-\u001f]/g, "").trim();
   base = base.replace(/^'+|'+$/g, "").trim();
-  base = cutPoints(base, 31).trim() || t("report.sheet.defaultName");
+  base = stripLoneSurrogates(base);
+  base = cutUnits(base, 31).trim() || t("report.sheet.defaultName");
   if (/^history$/i.test(base)) base = `_${base}`;
   let candidate = base;
   let n = 2;
   while (used.has(candidate.toLowerCase())) {
     const suffix = ` (${n++})`;
-    candidate = cutPoints(base, 31 - suffix.length).trimEnd() + suffix;
+    candidate = cutUnits(base, 31 - suffix.length).trimEnd() + suffix;
   }
   used.add(candidate.toLowerCase());
   return candidate;

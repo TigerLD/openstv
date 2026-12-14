@@ -24,7 +24,7 @@ import { startGui } from "../exporter/src/gui.mjs";
 import { parseSor } from "../exporter/src/sor.mjs";
 import { createSor } from "../exporter/src/generator.mjs";
 import { toModel } from "../exporter/src/model.mjs";
-import { collect, loadEntries, parseDateArg } from "../exporter/src/core.mjs";
+import { collect, loadEntries, parseDateArg, transformFiles } from "../exporter/src/core.mjs";
 import { readMetadata, readTraceEvents, rewriteSor, updateSor } from "../exporter/src/writer.mjs";
 import { parseArgs, VALUE_FLAGS } from "../exporter/src/args.mjs";
 import { allowPath, diskRoot, isDiskRoot } from "../exporter/src/paths.mjs";
@@ -465,19 +465,45 @@ test("P1.11: relayoutEvents links every event to its neighbours", () => {
   );
 });
 
-// ---- P1.12: sheet names are cut by code points ----------------------------
+// ---- V.1: sheet names fit Excel's UTF-16 limit ----------------------------
 
-test("P1.12: safeSheetName keeps emoji and CJK characters whole", () => {
+test("V.1: sheet names fit 31 UTF-16 units without lone surrogates", async () => {
   const used = new Set();
-  const emoji = safeSheetName("😀".repeat(40) + ".sor", used);
-  assert.ok(Array.from(emoji).length <= 31, `emoji name is ${Array.from(emoji).length} points`);
+
+  const emoji = safeSheetName("😀".repeat(20) + ".sor", used);
+  assert.ok(emoji.length <= 31, `emoji name is ${emoji.length} UTF-16 units`);
+  assert.equal(emoji.length, 30, "15 whole pairs fit into 31 units");
   assert.equal(emoji, emoji.toWellFormed(), "no lone surrogate");
 
+  const emoji2 = safeSheetName("😀".repeat(20) + ".sor", used);
+  assert.notEqual(emoji2, emoji, "duplicates still get a suffix");
+  assert.ok(emoji2.length <= 31);
+  assert.equal(emoji2, emoji2.toWellFormed());
+
   const cjk = safeSheetName("光".repeat(40), used);
-  assert.equal(Array.from(cjk).length, 31);
-  const duplicate = safeSheetName("光".repeat(40), used);
-  assert.match(duplicate, /\(2\)$/);
-  assert.ok(Array.from(duplicate).length <= 31);
+  assert.equal(cjk.length, 31, "BMP characters are one unit each");
+  const cjk2 = safeSheetName("光".repeat(40), used);
+  assert.match(cjk2, / \(2\)$/);
+  assert.ok(cjk2.length <= 31);
+
+  const mixed = safeSheetName("a😀b光".repeat(10), used);
+  assert.ok(mixed.length <= 31);
+  assert.equal(mixed, mixed.toWellFormed(), "a mixed name is cut on a boundary");
+
+  // ExcelJS warns and re-cuts any name longer than 31 units. The workbook must
+  // be built without that warning, otherwise Excel really truncates the name.
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...args) => warnings.push(args.join(" "));
+  try {
+    await buildWorkbook([fixtureModel({ file: "😀".repeat(20) + ".sor", backscatterDb: -81 })], {
+      summary: false,
+      charts: false,
+    });
+  } finally {
+    console.warn = original;
+  }
+  assert.deepEqual(warnings, [], "ExcelJS does not have to truncate the name");
 });
 
 // ---- P1.13: unreadable folders and huge listings -------------------------
@@ -762,4 +788,84 @@ test("P2.22: downloaded public fixtures match their SHA-256", (t) => {
     checked.push(name);
   }
   if (checked.length === 0) t.skip("public SOR samples are not downloaded");
+});
+
+// ---- V.2: numeric transform options are type-checked -----------------------
+
+test("V.2: transformFiles rejects boolean and NaN numeric options", (t) => {
+  if (!existsSync(smallFixture)) {
+    t.skip("tests/fixtures/small.sor is missing");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "openstv-transform-types-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const cases = [
+    ["shiftDays", "--shift-days", true],
+    ["shiftDays", "--shift-days", Number.NaN],
+    ["pulseNs", "--pulse", true],
+    ["averagingTimeS", "--averaging", true],
+    ["fiberStart", "--fiber-start", true],
+    ["ior", "--ior", true],
+    ["dateTs", "--date", true],
+    ["dateTs", "--date", Number.NaN],
+  ];
+  for (const [key, flag, value] of cases) {
+    assert.throws(
+      () => transformFiles([smallFixture], { outDir: dir, dryRun: true, [key]: value }),
+      new RegExp(`нужно значение для ${flag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+      `${key}=${String(value)}`
+    );
+  }
+
+  // Real values still work: nothing is silently converted to 1, but "0" and
+  // "1.468" keep their meaning.
+  const ok = transformFiles([smallFixture], {
+    outDir: dir,
+    dryRun: true,
+    shiftDays: "0",
+    fiberStart: "3",
+    ior: "1.468",
+    pulseNs: "10",
+    averagingTimeS: "1",
+  });
+  assert.equal(ok.errors.length, 0);
+});
+
+test("V.2: POST /api/transform rejects a bare numeric flag with 400", async (t) => {
+  if (!existsSync(smallFixture)) {
+    t.skip("tests/fixtures/small.sor is missing");
+    return;
+  }
+  const { dir, source, post } = await setupApi(t);
+  const outDir = join(dir, "typed");
+
+  const shift = await post("/api/transform", { files: [source], outDir, shiftDays: true });
+  assert.equal(shift.status, 400);
+  assert.match((await shift.json()).error, /нужно значение для --shift-days/);
+
+  const date = await post("/api/transform", { files: [source], outDir, date: true });
+  assert.equal(date.status, 400);
+  assert.match((await date.json()).error, /нужно значение для --date/);
+
+  const nan = await post("/api/transform", { files: [source], outDir, shiftDays: "abc" });
+  assert.equal(nan.status, 400);
+  assert.match((await nan.json()).error, /нужно значение для --shift-days/);
+
+  const good = await post("/api/transform", { files: [source], outDir, shiftDays: 0, ior: 1.468 });
+  assert.equal(good.status, 200);
+  assert.equal((await good.json()).errors.length, 0);
+});
+
+// ---- V.3: Windows CI checks the launcher's argument handling --------------
+
+test("V.3: the Windows job passes metacharacters through the launcher", () => {
+  const workflow = readFileSync(join(repo, ".github", "workflows", "test.yml"), "utf8");
+  assert.match(workflow, /build-windows:/);
+  assert.match(workflow, /npm ci --prefix desktop/);
+  assert.match(workflow, /OpenSTV\.exe --cli --help/);
+  assert.match(workflow, /launcher\.test\.mjs/);
+  assert.match(workflow, /skipped 0/);
+  assert.match(workflow, /a & b \| c > d < e \^ f % g h i/, "the wiring test uses & | > < ^ %");
+  assert.match(workflow, /--cable/, "the metacharacter check goes through the launcher");
 });

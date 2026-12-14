@@ -32,7 +32,8 @@ Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-
   close the request, `/api/span` returns report rows, and scanning a drive root
   requires explicit confirmation.
 - Tools: the generator writes consistent distance fields (round-trip ±0.1%);
-  Excel sheet names are cut by code points; `relayoutEvents` updates every
+  Excel sheet names fit Excel's 31 UTF-16 units (emoji and CJK are never
+  split); `relayoutEvents` updates every
   neighbour reference; value flags without a value and malformed dates are
   errors instead of silent defaults.
 - The Windows launcher forwards the child CLI's stdout/stderr and exit code
