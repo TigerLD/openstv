@@ -162,15 +162,19 @@ export function detectEvents(model, options = {}) {
   }
 
   const base = medianFilter(y, opts.smoothWindow);
-  const tailFrom = Math.max(0, n - edge);
-  const tailSigma = robustSigma(y, tailFrom, n);
-  const tailLevel = medianRange(y, tailFrom, n, new Float64Array(edge));
   const headLevel = medianRange(y, 0, Math.min(edge, n), new Float64Array(edge));
-  // The far end is only a noise floor when the trace really falls into a quiet
-  // tail. A trace that still carries signal at the last point has no visible end.
-  const hasNoiseFloor =
-    headLevel - tailLevel > opts.noiseFloorDropDb && tailSigma <= opts.noiseFloorSigmaDb;
-  const floor = hasNoiseFloor ? tailLevel : minRange(y, 0, n);
+  // The far end is only a noise floor when the trace really settles on a quiet
+  // level for a run of samples. The lowest samples are used rather than the
+  // tail alone: a record can end well after the fibre does, and its tail then
+  // still carries backscatter. A single downward spike is ignored because the
+  // floor is the median of the samples near the minimum.
+  const low = minRange(base, 0, n);
+  const noiseBand = low + opts.noiseFloorSigmaDb;
+  const quiet = [];
+  for (let i = 0; i < n; i++) if (base[i] <= noiseBand) quiet.push(base[i]);
+  const quietEnough = quiet.length >= Math.max(10, Math.floor(n * 0.001));
+  const floor = quietEnough ? medianInPlace(Float64Array.from(quiet), quiet.length) : low;
+  const hasNoiseFloor = quietEnough && headLevel - floor > opts.noiseFloorDropDb;
   // A trace that still carries signal at the last point has no visible noise
   // floor. The margin then has to stay below the signal itself, otherwise every
   // point would be mistaken for noise.

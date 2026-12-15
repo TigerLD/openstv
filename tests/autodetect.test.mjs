@@ -59,6 +59,17 @@ test("a loss step, a reflection and the far end are found at their places", () =
   assert.ok(Math.abs(end.distanceM - 450) <= 2, `end at ${end.distanceM}`);
 });
 
+test("a record that runs past the fibre end does not invent a loss step", () => {
+  // The fibre stops at 790 m while the file continues to 1000 m with noise.
+  const trace = [];
+  for (let i = 0; i < 1000; i++) trace.push(i < 790 ? 40 - 0.0004 * i : 0);
+  const events = detectEvents(synthetic(trace, 1));
+  const end = events[events.length - 1];
+  assert.equal(end.type, "reflection");
+  assert.ok(Math.abs(end.distanceM - 790) <= 2, `end at ${end.distanceM}`);
+  assert.ok(!events.some((e) => e.type === "loss" && e.distanceM > 700), "the drop into noise is not a splice");
+});
+
 test("thresholds are configurable and out-of-range values fall back to defaults", () => {
   const strict = detectEvents(synthetic(traceWithEvents()), { minLossDb: 0.5 });
   assert.ok(!strict.some((e) => e.type === "loss"), "0.3 dB is below a 0.5 dB threshold");

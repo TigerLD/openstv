@@ -11,6 +11,7 @@
     "export": "node cli.mjs export",
     "csv": "node cli.mjs csv",
     "transform": "node cli.mjs transform",
+    "detect": "node cli.mjs detect",
     "lint": "eslint ."
   },
   "dependencies": {
