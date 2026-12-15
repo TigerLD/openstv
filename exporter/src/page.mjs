@@ -279,7 +279,7 @@ const PAGE_RU = `<!doctype html>
     </div>
     <div class="resizer h" id="resizeEvents" title="Изменить высоту таблицы событий"></div>
     <div class="eventarea">
-      <div class="sidehead" style="display:flex;align-items:center;gap:10px">События<span class="hint" id="evSel"></span><span class="hint bad" id="vLimitNote" hidden></span></div>
+      <div class="sidehead" style="display:flex;align-items:center;gap:10px">События<span class="hint" id="evSel"></span><span class="hint bad" id="vLimitNote" hidden></span><span style="flex:1"></span><button class="ghost slim" id="evDetect" title="Найти события по трассе и заменить таблицу">Автопоиск</button></div>
       <div class="evtable">
         <table><thead><tr>
           <th>Тип</th><th class="r">№</th><th class="r" id="evDistHead">Дистанция, м</th>
@@ -1654,6 +1654,30 @@ $("#vSmooth").addEventListener("click", async function () {
 $("#evAdd").addEventListener("click", function () { applyEvent("add"); });
 $("#evUpdate").addEventListener("click", function () { applyEvent("update"); });
 $("#evDelete").addEventListener("click", function () { applyEvent("delete"); });
+$("#evDetect").addEventListener("click", async function () {
+  if (!view) return;
+  if (!confirm("Заменить таблицу событий результатом автопоиска?")) return;
+  busy(true);
+  try {
+    var j = await api("/api/event", {
+      file: view.path,
+      action: "detect",
+      outDir: $("#tOutDir").value.trim()
+    });
+    log(
+      "Автопоиск: " + j.out + " · событий " + j.events +
+        (j.totalsPreserved ? " · сводка прибора не пересчитана" : ""),
+      "ok"
+    );
+    logCrcRecalculated(j);
+    selEvent = null;
+    await openTrace(j.out);
+  } catch (e) {
+    log(e.message, "err");
+  } finally {
+    busy(false);
+  }
+});
 
 function renderBiDir(j) {
   lastBidir = j;
@@ -2375,6 +2399,7 @@ var COMMANDS = {
   addEvent: function () { if (view) { openDlg("dlgProps"); $("#evAdd").click(); } },
   saveEvent: function () { if (view) { openDlg("dlgProps"); $("#evUpdate").click(); } },
   delEvent: function () { if (view) { openDlg("dlgProps"); $("#evDelete").click(); } },
+  autodetect: function () { if (view) $("#evDetect").click(); },
   props: function () { if (view) openDlg("dlgProps"); },
   xlsx: function () { doExport("xlsx"); },
   csv: function () { doExport("csv"); },
@@ -3321,6 +3346,9 @@ const PAGE_EN = [
   ["Тип", "Type"],
   ["Событие", "Event"],
   ["События", "Events"],
+  ["Автопоиск", "Auto-detect"],
+  ["Найти события по трассе и заменить таблицу", "Find events on the trace and replace the table"],
+  ["Заменить таблицу событий результатом автопоиска?", "Replace the event table with the auto-detect result?"],
   ["Потери", "Loss"],
   ["Отражение", "Reflection"],
   ["Комментарий", "Comment"],

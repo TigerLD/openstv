@@ -9,7 +9,8 @@
 export const VALUE_FLAGS = new Set([
   "out", "out-dir", "date", "shift-days", "fiber-start", "fiber-id", "cable",
   "operator", "location-a", "location-b", "comment", "ior", "pulse",
-  "averaging", "name-template", "port",
+  "averaging", "name-template", "port", "min-loss", "min-reflection",
+  "noise-margin", "step-sigma", "min-spacing",
 ]);
 
 export function parseArgs(argv) {

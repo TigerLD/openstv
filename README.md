@@ -15,7 +15,7 @@ OpenSTV — независимый проект. Он не связан с SORTr
 
 ## История изменений
 
-Что нового в 1.7.2 и в более ранних версиях — в [CHANGELOG.md](CHANGELOG.md).
+Что нового в 1.8.0 и в более ранних версиях — в [CHANGELOG.md](CHANGELOG.md).
 
 ## Скачать
 
@@ -23,17 +23,18 @@ OpenSTV — независимый проект. Он не связан с SORTr
 
 | Файл | Назначение |
 |---|---|
-| `OpenSTV-1.7.2-win64.exe` | приложение с собственным окном Windows (основной и единственный вариант) |
-| `OpenSTV-1.7.2.AppImage` | Linux: то же приложение без установки (нужен FUSE 2) |
-| `openstv-desktop_1.7.2_amd64.deb` | Linux: пакет для Debian/Ubuntu |
+| `OpenSTV-1.8.0-win64.exe` | приложение с собственным окном Windows (основной и единственный вариант) |
+| `OpenSTV-1.8.0.AppImage` | Linux: то же приложение без установки (нужен FUSE 2) |
+| `openstv-desktop_1.8.0_amd64.deb` | Linux: пакет для Debian/Ubuntu |
 
 Отдельных `*-browser.exe` и `*-cli.exe` в релизе больше нет. Командная строка
-доступна в основном файле: `OpenSTV.exe --cli inspect/export/csv/transform`.
+доступна в основном файле:
+`OpenSTV.exe --cli inspect/export/csv/transform/detect`.
 Браузерную оболочку и standalone SEA-сборку можно собрать самостоятельно
 (`exporter/build.mjs`), они не входят в релиз.
 
 Ничего устанавливать не нужно. Первый запуск оконной версии распаковывается
-в `%LOCALAPPDATA%\OpenSTV\1.7.2`; повторные запуски мгновенные.
+в `%LOCALAPPDATA%\OpenSTV\1.8.0`; повторные запуски мгновенные.
 Файлы не подписаны, поэтому Windows SmartScreen может показать предупреждение.
 
 ## Возможности
@@ -54,7 +55,8 @@ OpenSTV — независимый проект. Он не связан с SORTr
 - [x] Основной релиз — приложение с собственным окном Windows
   (`desktop/dist/OpenSTV.exe`, Electron)
 - [x] Командная строка в основном релизе: `OpenSTV.exe --cli` (и `cli`) —
-  `inspect`, `export`, `csv`, `transform`, `gui`; вывод и код возврата проверены
+  `inspect`, `export`, `csv`, `transform`, `detect`, `gui`; вывод и код возврата
+  проверены
 - [x] Standalone `OpenSTV.exe` (Node.js SEA) и браузерная оболочка — только
   самостоятельная сборка (`exporter/build.mjs`), в релиз не входят
 - [~] Linux: AppImage и deb, ярлык `.desktop`, MIME `application/x-sor`
@@ -82,6 +84,8 @@ OpenSTV — независимый проект. Он не связан с SORTr
   и протоколы — `tests/registries.test.mjs`, `tests/api.test.mjs`
 - [x] Правка паспорта трассы и событий (добавить/изменить/удалить) с пересчётом CRC
   — API-тесты `tests/api.test.mjs`, `tests/server.test.mjs`
+- [x] Автопоиск событий по рефлектограмме: кнопка «Автопоиск», действие
+  `detect` у `POST /api/event` и команда `detect` в CLI — `tests/autodetect.test.mjs`
 - [x] Обрезка по курсорам A/B и шумоподавление участка — API-тесты
 - [x] Отчёт по участку A→B и протоколы ВОЛС-РД-4 / РД-6 / ПТЭ-8
   (HTML-шаблоны; норма затухания задаётся вручную) — API-тесты
@@ -91,7 +95,6 @@ OpenSTV — независимый проект. Он не связан с SORTr
 - [~] Перетаскивание файлов и папок в окно Electron (`webUtils`): раскрытие
   папки и API проверены тестом, само окно вручную не проверялось; сводный лист
   событий в Excel — тест
-- [ ] Автопоиск событий по рефлектограмме (нужен согласованный алгоритм и пороги)
 - [x] Английская локализация интерфейса и отчётов, переключение языка
   в настройках — `tests/i18n.test.mjs`
 - [ ] Конвертер Fluke `.tst` → SOR (нет образца с OTDR-данными)
@@ -249,6 +252,9 @@ Ubuntu 24.04 ограничивает непривилегированные use
 - таблица событий: клик ставит курсор и заполняет форму события;
 - правка паспорта трассы (дата, кабель, волокно, оператор, A/B, IOR, комментарий);
 - добавление, изменение и удаление событий с пересчётом CRC;
+- автопоиск событий по трассе: кнопка «Автопоиск» заменяет таблицу
+  найденными сварками, отражениями и концом волокна и сохраняет копию
+  `<имя>_events.sor` (исходный файл не меняется);
 - обрезка трассы по A/B и шумоподавление участка A/B;
 - двунаправленное сравнение: обратная трасса выбирается вручную или
   подбирается автоматически по кабелю, волокну, длине волны и длине трассы;
@@ -302,6 +308,8 @@ $exe = "<папка репозитория>\desktop\dist\OpenSTV.exe"
     --date "2025-06-01 09:00" --fiber-start 1 --cable "BN1" `
     --operator "Иванов И.И." --comment "перепроверка" `
     --name-template "{cable}_{fiber}.sor" "C:\Трассы"
+
+& $exe --cli detect --out-dir C:\temp\found "C:\Трассы"
 ```
 
 Короткая форма — `OpenSTV.exe cli ...`. Лаунчер имеет консольную подсистему,
@@ -321,6 +329,12 @@ SEA-сборки.
 `{ext}` (`sor`), `{extUpper}` (`SOR`), `{EXT}` (`.SOR`), `{date}`.
 Запись идёт только для SOR v2 (Bellcore 2.0), CRC пересчитывается
 автоматически; файл, совпадающий с исходным путём, не перезаписывается.
+
+Параметры `detect`: `--out-dir` (обязателен), `--min-loss` (0,05 дБ),
+`--min-reflection` (1,5 дБ), `--noise-margin` (6 дБ), `--step-sigma` (6),
+`--min-spacing` (1 м), `--dry-run`, `--quiet`. Команда ищет события по самой
+трассе, заменяет таблицу и пишет `<имя>_events.sor` в папку `--out-dir`;
+исходный файл не меняется.
 
 Если Windows показывает SmartScreen для неподписанного exe: «Подробнее» →
 «Выполнить в любом случае».
@@ -382,9 +396,10 @@ openstv/
   CHANGELOG.en.md  — история изменений (английский)
   notes/           — формат SOR, сборка, протоколы, ограничения
   exporter/        — парсер, экспортёр и сборка exe
-    cli.mjs        — CLI: gui / inspect / export / csv / transform
+    cli.mjs        — CLI: gui / inspect / export / csv / transform / detect
     build.mjs      — сборка dist/OpenSTV.exe и dist/OpenSTV-cli.exe (SEA)
-    src/core.mjs   — общая логика: сканирование, отчёты, transform
+    src/core.mjs   — общая логика: сканирование, отчёты, transform, detect
+    src/autodetect.mjs — поиск событий по рефлектограмме (пороги, SOR-таблица)
     src/gui.mjs    — локальный веб-интерфейс (HTTP-маршруты)
     src/page.mjs   — встроенная страница интерфейса (HTML/CSS/JS)
     src/i18n.mjs   — словари ru/en и выбор языка
@@ -421,6 +436,7 @@ npm install
 node .\cli.mjs inspect ..\traces\sample.sor
 node .\cli.mjs export --out ..\out\report.xlsx ..\traces
 node .\cli.mjs transform --out-dir ..\out\t --fiber-start 1 ..\traces
+node .\cli.mjs detect --out-dir ..\out\found ..\traces
 
 # сборка standalone exe (Node.js SEA)
 node .\build.mjs

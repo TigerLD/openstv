@@ -7,11 +7,15 @@ import { toModel } from "./model.mjs";
 import { writeWorkbook } from "./excel.mjs";
 import { writeEventsCsv } from "./csv.mjs";
 import { refuseSymlink } from "./paths.mjs";
-import { updateSor, readMetadata } from "./writer.mjs";
+import { updateSor, readMetadata, readTraceEvents, rewriteSor } from "./writer.mjs";
+import { detectEvents, toSorEvents } from "./autodetect.mjs";
+import { refreshSummary } from "./events.mjs";
 import { translator } from "./i18n.mjs";
 import { checksumRecalculatedText } from "./format.mjs";
 
 export const SOR_EXT = new Set([".sor", ".msor", ".csor", ".trc"]);
+
+const SOL_KM_PER_US = 0.299792458; // speed of light, km per microsecond
 
 export function collect(
   paths,
@@ -341,6 +345,91 @@ export function transformFiles(files, opts) {
         written++;
       }
       planned.push({ file, out: outName, path: outPath });
+      onProgress?.(index + 1, files.length, { file, out: outName, ok: true });
+    } catch (e) {
+      errors.push({ file, error: e.message });
+      onProgress?.(index + 1, files.length, { file, error: e.message, ok: false });
+    }
+  });
+
+  return { written, planned, errors, warnings, target };
+}
+
+// Replace the event table of every trace with the events found on its own
+// trace. The result goes to a new file: the source SOR is never touched.
+export function detectFiles(files, opts) {
+  const {
+    outDir,
+    options = {},
+    dryRun = false,
+    mark = null,
+    onProgress,
+    lang = "ru",
+  } = opts;
+
+  const t = translator(lang);
+  const target = resolve(outDir);
+  if (!dryRun) mkdirSync(target, { recursive: true });
+
+  const planned = [];
+  const errors = [];
+  const warnings = [];
+  const used = new Set();
+  let written = 0;
+
+  files.forEach((file, index) => {
+    try {
+      const buf = readFileSync(file);
+      let sor;
+      try {
+        sor = parseSor(buf);
+      } catch (e) {
+        throw new Error(t("core.notReadable", { error: e.message }));
+      }
+      let evs;
+      try {
+        evs = readTraceEvents(buf);
+      } catch {
+        throw new Error(t("core.autodetectV2"));
+      }
+      if (!evs) throw new Error(t("core.autodetectNoEvents"));
+
+      const detected = detectEvents(toModel(sor, basename(file)), options);
+      if (detected.length === 0) throw new Error(t("core.autodetectEmpty"));
+
+      const metersPerRaw = (1e-4 * SOL_KM_PER_US) / sor.fxd.indexOfRefraction * 1000;
+      const toRaw = (m) => Math.max(0, Math.round(Number(m) / metersPerRaw));
+      const toDb1000 = (v) => Math.round(Number(v) * 1000);
+      const rangeRaw = Math.max(1, Math.round(sor.fxd.rangeM / metersPerRaw));
+      const events = toSorEvents(detected, { toRaw, toDb1000, rangeRaw });
+      const { summary } = refreshSummary(evs.summary, events);
+
+      const stem = basename(file, extname(file)).replace(/_(edit|edit2|crop|smooth|events|visual)$/i, "");
+      const outName = sanitizeFileName(`${stem}_events${extname(file) || ".sor"}`);
+      const outPath = resolve(join(target, outName));
+      if (outPath !== target && !outPath.startsWith(target + sep)) {
+        throw new Error(t("core.outside", { name: outName }));
+      }
+      if (outPath.toLowerCase() === resolve(file).toLowerCase()) {
+        throw new Error(t("core.sameAsSource"));
+      }
+      if (used.has(outPath.toLowerCase())) throw new Error(t("core.nameTaken", { name: outName }));
+      used.add(outPath.toLowerCase());
+
+      if (!dryRun) {
+        const out = rewriteSor(buf, {
+          events: { events, summary },
+          mark: mark
+            ? { ...mark, date: mark.date ?? new Date().toISOString() }
+            : { version: "", date: new Date().toISOString(), operations: "event-edit" },
+        });
+        if (out.crcRecalculated) {
+          warnings.push({ file, warning: checksumRecalculatedText(out.crcSource, t) });
+        }
+        writeNewFile(outPath, out, lang);
+        written++;
+      }
+      planned.push({ file, out: outName, path: outPath, events: events.length });
       onProgress?.(index + 1, files.length, { file, out: outName, ok: true });
     } catch (e) {
       errors.push({ file, error: e.message });

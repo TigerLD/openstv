@@ -21,6 +21,7 @@ import { decodeEventType, parseSor } from "./sor.mjs";
 import { toModel } from "./model.mjs";
 import { readTraceData, readTraceEvents, rewriteSor, updateSor } from "./writer.mjs";
 import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, updateEvent } from "./events.mjs";
+import { detectEvents, toSorEvents } from "./autodetect.mjs";
 import { rankBackCandidates } from "./bidir.mjs";
 import { allowPath, isAllowed, isDiskRoot, diskRoot, writeFileExclusive } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
@@ -1122,6 +1123,13 @@ async function handle(req, res, opts = {}) {
         geometryChanged = r.geometryChanged;
       } else if (action === "update") {
         geometryChanged = updateEvent(events, body.index, payload, { toRaw, rangeRaw, toDb1000, lang }).geometryChanged;
+      } else if (action === "detect") {
+        // Replace the whole table with what the detector sees on the trace. The
+        // instrument summary is kept as is and only its loss window is clipped.
+        const detected = detectEvents(toModel(sor, file, { trace: true }), body.options ?? {});
+        if (detected.length === 0) return sendJson(res, 400, { error: t("api.autodetectEmpty") });
+        events = toSorEvents(detected, { toRaw, toDb1000, rangeRaw });
+        geometryChanged = true;
       } else {
         return sendJson(res, 400, { error: t("api.unknownEventAction") });
       }

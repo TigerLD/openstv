@@ -12,6 +12,7 @@ import { basename, resolve } from "node:path";
 import { isSea } from "node:sea";
 import {
   collect,
+  detectFiles,
   exportCsv,
   exportXlsx,
   load,
@@ -38,6 +39,7 @@ const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обра
   OpenSTV export    [--out report.xlsx] <файлы-или-папки...>
   OpenSTV csv       [--out events.csv]  <файлы-или-папки...>
   OpenSTV transform --out-dir <папка> [параметры] <файлы-или-папки...>
+  OpenSTV detect    --out-dir <папка> [пороги]  <файлы-или-папки...>
 
 Команды:
   gui        локальный интерфейс: таблица трасс, отчёты, пакетные изменения
@@ -45,6 +47,7 @@ const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обра
   export     Excel-отчёт: сводка по всем трассам + лист на каждую трассу
   csv        один CSV: по строке на событие (;, UTF-8 BOM — открывается в Excel)
   transform  пакетно изменить метаданные SOR и сохранить копии
+  detect     найти события по трассе и сохранить копию с новой таблицей
 
 Параметры export:
   --out <файл>           имя Excel-файла (по умолчанию report.xlsx)
@@ -70,6 +73,16 @@ const HELP = `OpenSTV ${VERSION} — пакетный экспорт и обра
                          {ext} — «sor», {extUpper} — «SOR», {EXT} — «.SOR».
                          Пример: "{cable}_{fiber}.sor"
   --recalc-crc           дописать CRC приборам, которые её не пишут (0x0000)
+  --dry-run              только показать, что будет сделано
+  --quiet                не печатать список файлов
+
+Параметры detect:
+  --out-dir <dir>        куда писать результат (обязательно)
+  --min-loss <дБ>        минимальные потери ступени (по умолчанию 0.05)
+  --min-reflection <дБ>  минимальная высота отражения (1.5)
+  --noise-margin <дБ>    превышение сигнала над шумом (6)
+  --step-sigma <N>       значимость ступени в сигмах шума (6)
+  --min-spacing <м>      минимальное расстояние между событиями (1)
   --dry-run              только показать, что будет сделано
   --quiet                не печатать список файлов
 
@@ -137,6 +150,42 @@ async function cmdTransform(files, flags) {
       recalcCrc: !!flags["recalc-crc"],
       dryRun,
       mark: { version: VERSION, date: new Date().toISOString(), operations: "transform" },
+      onProgress: (_i, _total, item) => {
+        if (quiet) return;
+        if (item && item.ok) console.log(`${dryRun ? "plan" : "ok  "} ${basename(item.file)} -> ${item.out}`);
+      },
+    });
+  } catch (e) {
+    fatal(e.message);
+  }
+
+  for (const e of result.errors) console.error(`[skip] ${basename(e.file)}: ${e.error}`);
+  for (const w of result.warnings ?? []) console.error(`[warn] ${basename(w.file)}: ${w.warning}`);
+  const verb = dryRun ? "запланировано" : "записано";
+  console.log(`${verb}: ${dryRun ? result.planned.length : result.written} из ${files.length} трасс -> ${result.target}`);
+  if (result.errors.length) process.exitCode = 1;
+}
+
+async function cmdDetect(files, flags) {
+  const outDir = flags["out-dir"];
+  if (!outDir || outDir === true) fatal("detect: нужен --out-dir <папка>");
+  const dryRun = !!flags["dry-run"];
+  const quiet = !!flags["quiet"];
+  const options = {
+    minLossDb: flags["min-loss"],
+    minReflectionDb: flags["min-reflection"],
+    noiseMarginDb: flags["noise-margin"],
+    stepSigma: flags["step-sigma"],
+    minSpacingM: flags["min-spacing"],
+  };
+
+  let result;
+  try {
+    result = detectFiles(files, {
+      outDir: String(outDir),
+      options,
+      dryRun,
+      mark: { version: VERSION, date: new Date().toISOString(), operations: "event-edit" },
       onProgress: (_i, _total, item) => {
         if (quiet) return;
         if (item && item.ok) console.log(`${dryRun ? "plan" : "ok  "} ${basename(item.file)} -> ${item.out}`);
@@ -252,6 +301,11 @@ async function main() {
 
   if (cmd === "transform") {
     await cmdTransform(files, flags);
+    return;
+  }
+
+  if (cmd === "detect") {
+    await cmdDetect(files, flags);
     return;
   }
 

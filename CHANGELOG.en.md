@@ -6,6 +6,24 @@ Newest versions come first. Build files and full release notes are in
 [Releases](https://github.com/TigerLD/openstv/releases). What the current
 version can do is described in [README.en.md](README.en.md).
 
+## 1.8.0
+
+- Event auto-detection on a reflectogram: the "Auto-detect" button in the event
+  table, the `detect` action of `POST /api/event` and the `detect` CLI command
+  replace the table with the events found on the trace (splices, reflections,
+  the far end) and write a copy named `<name>_events.sor`. The source file is
+  never modified.
+- The algorithm follows the order in which an operator reads a trace: the noise
+  floor from the tail (median and MAD), the signal as 6 dB above it, loss steps
+  as the difference of the medians before and after a point at 6σ significance
+  and from 0.05 dB, reflections as peaks 1.5 dB above the trend. The far end is
+  the last sample that still carries signal and always gets a negative
+  reflection, so the fibre length and loss are computed as from an instrument
+  record.
+- Thresholds are configurable: `--min-loss`, `--min-reflection`,
+  `--noise-margin`, `--step-sigma`, `--min-spacing` in the CLI and an `options`
+  object in the API.
+
 ## 1.7.2
 
 - Second-review fixes: computed loss is marked "needs review" when the event

@@ -15,7 +15,7 @@ Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-
 
 ## Changelog
 
-What's new in 1.7.2 and earlier versions is in [CHANGELOG.en.md](CHANGELOG.en.md).
+What's new in 1.8.0 and earlier versions is in [CHANGELOG.en.md](CHANGELOG.en.md).
 
 ## Download
 
@@ -23,18 +23,18 @@ Ready-to-use files are in [Releases](https://github.com/TigerLD/openstv/releases
 
 | File | Purpose |
 |---|---|
-| `OpenSTV-1.7.2-win64.exe` | desktop app with its own Windows window (the only variant) |
-| `OpenSTV-1.7.2.AppImage` | Linux: the same app without installation (needs FUSE 2) |
-| `openstv-desktop_1.7.2_amd64.deb` | Linux: package for Debian/Ubuntu |
+| `OpenSTV-1.8.0-win64.exe` | desktop app with its own Windows window (the only variant) |
+| `OpenSTV-1.8.0.AppImage` | Linux: the same app without installation (needs FUSE 2) |
+| `openstv-desktop_1.8.0_amd64.deb` | Linux: package for Debian/Ubuntu |
 
 There are no separate `*-browser.exe` or `*-cli.exe` files in the release any
 more. The command line is available in the main file:
-`OpenSTV.exe --cli inspect/export/csv/transform`. The browser shell and the
-standalone SEA build can be built manually (`exporter/build.mjs`) and are not
+`OpenSTV.exe --cli inspect/export/csv/transform/detect`. The browser shell and
+the standalone SEA build can be built manually (`exporter/build.mjs`) and are not
 part of the release.
 
 Nothing needs to be installed. On the first run the desktop version unpacks
-into `%LOCALAPPDATA%\OpenSTV\1.7.2`; subsequent launches are instant.
+into `%LOCALAPPDATA%\OpenSTV\1.8.0`; subsequent launches are instant.
 The files are unsigned, so Windows SmartScreen may show a warning.
 
 ## Features
@@ -57,7 +57,8 @@ without an automated test, **[ ]** — not implemented.
 - [x] Main release: desktop app with its own Windows window
   (`desktop/dist/OpenSTV.exe`, Electron)
 - [x] Command line in the main release: `OpenSTV.exe --cli` (and `cli`) —
-  `inspect`, `export`, `csv`, `transform`, `gui`; output and exit code verified
+  `inspect`, `export`, `csv`, `transform`, `detect`, `gui`; output and exit code
+  verified
 - [x] Standalone `OpenSTV.exe` (Node.js SEA) and the browser shell — manual
   build only (`exporter/build.mjs`), not part of the release
 - [~] Linux: AppImage and deb, `.desktop` entry, `application/x-sor` MIME
@@ -85,6 +86,9 @@ without an automated test, **[ ]** — not implemented.
   protocols — `tests/registries.test.mjs`, `tests/api.test.mjs`
 - [x] Editing the trace passport and events (add/edit/delete) with CRC
   recalculation — API tests `tests/api.test.mjs`, `tests/server.test.mjs`
+- [x] Automatic event detection on a trace: the "Auto-detect" button, the
+  `detect` action of `POST /api/event` and the `detect` CLI command —
+  `tests/autodetect.test.mjs`
 - [x] Trimming by A/B cursors and noise reduction of a section — API tests
 - [x] A→B span report and FOC-RD-4 / RD-6 / PTE-8 protocols (HTML templates;
   the attenuation norm is set manually) — API tests
@@ -94,8 +98,6 @@ without an automated test, **[ ]** — not implemented.
 - [~] Dragging files and folders into the Electron window (`webUtils`): folder
   expansion and the API are covered by a test, the window itself has not been
   checked manually; the combined Excel events sheet — test
-- [ ] Automatic event detection on a trace (needs an agreed algorithm and
-  thresholds)
 - [x] English localization of the interface and reports, language switch in
   the settings — `tests/i18n.test.mjs`
 - [ ] Fluke `.tst` → SOR converter (no sample with OTDR data)
@@ -259,6 +261,9 @@ Viewing and editing (click a table row):
 - event table: a click places the cursor and fills the event form;
 - editing the trace passport (date, cable, fibre, operator, A/B, IOR, comment);
 - adding, editing and deleting events with CRC recalculation;
+- automatic event detection: the "Auto-detect" button replaces the table with
+  the splices, reflections and far end found on the trace and keeps a copy as
+  `<name>_events.sor` (the source file is never modified);
 - trimming the trace by A/B and noise reduction of the A/B section;
 - bidirectional comparison: the reverse trace is selected manually or matched
   automatically by cable, fibre, wavelength and trace length;
@@ -312,6 +317,8 @@ $exe = "<repository folder>\desktop\dist\OpenSTV.exe"
     --date "2025-06-01 09:00" --fiber-start 1 --cable "BN1" `
     --operator "Ivanov I.I." --comment "recheck" `
     --name-template "{cable}_{fiber}.sor" "C:\Traces"
+
+& $exe --cli detect --out-dir C:\temp\found "C:\Traces"
 ```
 
 The short form is `OpenSTV.exe cli ...`. The launcher uses the console
@@ -326,6 +333,12 @@ The name template supports `{cable}`, `{fiber}`, `{index}`, `{index3}`,
 `{name}`, `{ext}` (`sor`), `{extUpper}` (`SOR`), `{EXT}` (`.SOR`), `{date}`.
 Writing is supported for SOR v2 (Bellcore 2.0) only, the CRC is recalculated
 automatically; a file matching the source path is never overwritten.
+
+`detect` options: `--out-dir` (required), `--min-loss` (0.05 dB),
+`--min-reflection` (1.5 dB), `--noise-margin` (6 dB), `--step-sigma` (6),
+`--min-spacing` (1 m), `--dry-run`, `--quiet`. The command finds events on the
+trace itself, replaces the table and writes `<name>_events.sor` into the
+`--out-dir` folder; the source file is never modified.
 
 If Windows shows SmartScreen for an unsigned exe: "More info" →
 "Run anyway".
@@ -386,9 +399,10 @@ openstv/
   CHANGELOG.en.md  — changelog (English)
   notes/           — SOR format, build, protocols, limitations
   exporter/        — parser, exporter and exe build
-    cli.mjs        — CLI: gui / inspect / export / csv / transform
+    cli.mjs        — CLI: gui / inspect / export / csv / transform / detect
     build.mjs      — builds dist/OpenSTV.exe and dist/OpenSTV-cli.exe (SEA)
-    src/core.mjs   — shared logic: scanning, reports, transform
+    src/core.mjs   — shared logic: scanning, reports, transform, detect
+    src/autodetect.mjs — event detection on a reflectogram (thresholds, SOR table)
     src/gui.mjs    — local web interface (HTTP routes)
     src/page.mjs   — built-in interface page (HTML/CSS/JS)
     src/i18n.mjs   — ru/en dictionaries and language selection
@@ -425,6 +439,7 @@ npm install
 node .\cli.mjs inspect ..\traces\sample.sor
 node .\cli.mjs export --out ..\out\report.xlsx ..\traces
 node .\cli.mjs transform --out-dir ..\out\t --fiber-start 1 ..\traces
+node .\cli.mjs detect --out-dir ..\out\found ..\traces
 
 # standalone exe build (Node.js SEA)
 node .\build.mjs
