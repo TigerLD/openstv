@@ -154,13 +154,13 @@ The same file also works as a command line (`--cli`/`cli`), so a separate
 `OpenSTV-cli.exe` is no longer needed. The standalone SEA browser build remains
 in `exporter/build.mjs` for manual builds and is not part of the release.
 
-SHA-256 checksums of the 1.7.2 build:
+SHA-256 checksums of the 1.8.0 build:
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `OpenSTV-1.7.2-win64.exe` | 112 494 950 | `963BCF2D1C87C7EBC6D85C0416BD2CACBBC1787CE119FEBEC5285FF5B70D4FD8` |
-| `OpenSTV-1.7.2.AppImage` | 101 354 762 | `156FF65208C8018ADD437F0003E6EF5CA62C97AD0E5B22115403C5E559BFE202` |
-| `openstv-desktop_1.7.2_amd64.deb` | 102 008 080 | `2EEEF05B1D3DB1B300877E2F30B88F17E7181EC3879F3095BAB338D303E911FC` |
+| `OpenSTV-1.8.0-win64.exe` | 112 456 463 | `CC06D7405BE582FA8D230E7BD509859077C59BC62AF8F7E0F39AC6600AFC52CE` |
+| `OpenSTV-1.8.0.AppImage` | 101 363 049 | `F0B99CFD4AB0F0F652BF1B4071F1C4EA6E287E0A78B07226365F1B35121AB80D` |
+| `openstv-desktop_1.8.0_amd64.deb` | 101 923 208 | `4B4387B99546DDE26B848B478DDDEF60B54C9EE2D539BB725F67B857B6369A45` |
 
 ### Desktop app (Electron)
 

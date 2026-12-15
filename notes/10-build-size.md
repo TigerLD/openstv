@@ -3,13 +3,13 @@
 Отчёт по пункту 39 плана. Ничего не переписано: это сравнение, решение
 остаётся за владельцем проекта.
 
-Текущие артефакты 1.7.2:
+Текущие артефакты 1.8.0:
 
 | Вариант | Файл | Размер |
 |---|---|---|
-| Оконный (Electron + NSIS) | `desktop/dist/OpenSTV.exe` | 112 494 950 байт (107,3 МиБ) |
-| Linux AppImage | `desktop/dist/OpenSTV-1.7.2.AppImage` | 101 354 762 байт |
-| Linux deb | `desktop/dist/openstv-desktop_1.7.2_amd64.deb` | 102 008 080 байт |
+| Оконный (Electron + NSIS) | `OpenSTV-1.8.0-win64.exe` | 112 456 463 байт (107,2 МиБ) |
+| Linux AppImage | `OpenSTV-1.8.0.AppImage` | 101 363 049 байт |
+| Linux deb | `openstv-desktop_1.8.0_amd64.deb` | 101 923 208 байт |
 
 Артефакты 1.5.1 (для сравнения):
 
