@@ -88,6 +88,21 @@ test("the protocol follows an explicit include setting for the total", () => {
   assert.match(html, /требуется проверка/);
 });
 
+test("a far-end splice loss of exactly zero is printed as 0, not as missing", async () => {
+  const last = model.events.reduce((a, b) => (a.distanceM >= b.distanceM ? a : b));
+  const zero = {
+    ...model,
+    events: model.events.map((e) => (e === last ? { ...e, spliceLossDb: 0 } : e)),
+  };
+  assert.equal(endEventLossDb(zero), 0);
+  const wb = await buildWorkbook([zero], { summary: false });
+  const rows = [];
+  wb.worksheets[0].eachRow((row) => rows.push(row.values.slice(1)));
+  const value = (label) => rows.find((r) => r[0] === label)?.[1];
+  assert.equal(value("Потери конечного события, дБ"), 0);
+  assert.notEqual(value("Потери конечного события, дБ"), "—");
+});
+
 test("Excel lists the far-end loss with an undefined-total note", async () => {
   const wb = await buildWorkbook([model], { summary: false });
   const rows = [];

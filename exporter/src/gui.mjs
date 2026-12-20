@@ -1,6 +1,7 @@
 // Local graphical shell: a tiny HTTP server + browser UI (no external deps).
 import { createServer } from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import { sameToken } from "./auth.mjs";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
@@ -21,7 +22,7 @@ import { decodeEventType, parseSor } from "./sor.mjs";
 import { toModel } from "./model.mjs";
 import { readTraceData, readTraceEvents, rewriteSor, updateSor } from "./writer.mjs";
 import { addEvent, deleteEvent, refreshSummary, relayoutEvents, sortAndNumber, updateEvent } from "./events.mjs";
-import { detectEvents, toSorEvents } from "./autodetect.mjs";
+import { detectTrace, detectionSummary, normalizeDetectionOptions, toSorEvents } from "./autodetect.mjs";
 import { rankBackCandidates } from "./bidir.mjs";
 import { allowPath, isAllowed, isDiskRoot, diskRoot, writeFileExclusive } from "./paths.mjs";
 import { openUrl, psQuote, revealPath, runPowerShell } from "./shell.mjs";
@@ -79,16 +80,6 @@ function send(res, code, type, body, headers = {}) {
 
 function sendJson(res, code, obj) {
   send(res, code, "application/json; charset=utf-8", JSON.stringify(obj));
-}
-
-// Compare the per-instance API token without leaking its length or prefix
-// through timing. Both sides are re-encoded as bytes: header values are ASCII,
-// the query parameter may be any string.
-function sameToken(given, secret) {
-  if (typeof given !== "string" || typeof secret !== "string") return false;
-  const a = Buffer.from(given, "utf8");
-  const b = Buffer.from(secret, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 // Only paths chosen by the user (file dialogs, typed folder, opened traces) are
@@ -386,6 +377,7 @@ function bidirSummary(file) {
 
 async function handle(req, res, opts = {}) {
   const runtime = opts.runtime ?? { lang: normalizeLang(opts.lang) ?? "ru" };
+  const collectOptions = opts.collectOptions ?? {};
   const lang = runtime.lang;
   const t = translator(lang);
   const port = req.socket.localPort;
@@ -501,9 +493,20 @@ async function handle(req, res, opts = {}) {
   if (req.method === "POST" && url.pathname === "/api/scan") {
     const body = await readJson(req, t, runtime.maxRequestBytes);
     const picked = Array.isArray(body.files) ? body.files.map((f) => resolve(String(f))).filter(Boolean) : [];
+    const scanWarnings = [];
     let files;
     let base;
     if (picked.length) {
+      // Dragging a file that sits in a drive root (C:\file.sor) or the root
+      // folder itself would silently whitelist the whole disk. That is a
+      // deliberate action and must be confirmed explicitly by the user.
+      const rootPicked = picked.find((f) => isDiskRoot(f) || isDiskRoot(dirname(f)));
+      if (rootPicked && body.confirmRoot !== true) {
+        return sendJson(res, 400, {
+          error: t("api.confirmRoot", { dir: diskRoot(dirname(rootPicked)) }),
+          code: "confirmRoot",
+        });
+      }
       picked.forEach((f) => {
         allowPath(opts.allowed, f, { confirmRoot: true });
         // Like "save" in browse: choosing a file also allows its folder, so a
@@ -512,7 +515,7 @@ async function handle(req, res, opts = {}) {
       });
       // A drop may contain folders as well as files: expand them the same way
       // the folder scan does, otherwise a dropped directory is read as a file.
-      files = collect(picked, { recursive: body.recursive !== false });
+      files = collect(picked, { ...collectOptions, recursive: body.recursive !== false, warnings: scanWarnings });
       let firstIsDir = false;
       try {
         firstIsDir = statSync(picked[0]).isDirectory();
@@ -546,9 +549,12 @@ async function handle(req, res, opts = {}) {
         // Refuse a whole-disk scan before walking it: collecting millions of
         // files and only then asking for confirmation wastes minutes and I/O.
         if (isDiskRoot(resolvedDir) && body.confirmRoot !== true) {
-          return sendJson(res, 400, { error: t("api.confirmRoot", { dir: diskRoot(resolvedDir) }) });
+          return sendJson(res, 400, {
+            error: t("api.confirmRoot", { dir: diskRoot(resolvedDir) }),
+            code: "confirmRoot",
+          });
         }
-        files = collect([dir], { recursive: body.recursive !== false });
+        files = collect([dir], { ...collectOptions, recursive: body.recursive !== false, warnings: scanWarnings });
         if (isDiskRoot(resolvedDir)) {
           // Scanning a whole disk is a deliberate action, not a side effect of
           // typing "C:\". The request must carry the explicit confirmation.
@@ -561,8 +567,12 @@ async function handle(req, res, opts = {}) {
       }
     }
     const foundTotal = files.length;
+    const scanWarningList = scanWarnings.map((w) => ({
+      file: w.path,
+      warning: t("api.folderUnreadable", { error: w.error }),
+    }));
     if (foundTotal === 0) {
-      return sendJson(res, 200, { rows: [], total: 0, foundTotal: 0, events: 0, errors: [], suggest: null, nextOffset: null });
+      return sendJson(res, 200, { rows: [], total: 0, foundTotal: 0, events: 0, errors: [], warnings: scanWarningList, suggest: null, nextOffset: null });
     }
     const offset = Math.max(0, Math.floor(Number(body.offset) || 0));
     const limit = Math.min(MAX_FILES, Math.max(1, Math.floor(Number(body.limit) || MAX_FILES)));
@@ -590,6 +600,7 @@ async function handle(req, res, opts = {}) {
       nextOffset: offset + pageFiles.length < foundTotal ? offset + pageFiles.length : null,
       events,
       errors,
+      warnings: scanWarningList,
       source: picked.length ? "files" : "dir",
       suggest: {
         xlsx: join(base, "report.xlsx"),
@@ -715,12 +726,13 @@ async function handle(req, res, opts = {}) {
     if (!file) return sendJson(res, 400, { error: t("api.noFrontTrace") });
     if (!isAllowed(opts.allowed, file)) return denyPath(res, t);
     if (backFile && !isAllowed(opts.allowed, backFile)) return denyPath(res, t);
+    const bidirWarnings = [];
     try {
       const frontFile = resolve(file);
       let picked = null;
       if (!backFile) {
         const frontSummary = bidirSummary(frontFile);
-        const nearby = collect([dirname(frontFile)], { recursive: false }).slice(0, MAX_FILES);
+        const nearby = collect([dirname(frontFile)], { ...collectOptions, recursive: false, warnings: bidirWarnings }).slice(0, MAX_FILES);
         const candidates = [];
         for (const candidate of nearby) {
           if (candidate === frontFile) continue;
@@ -790,6 +802,7 @@ async function handle(req, res, opts = {}) {
         pairs,
         pickedBy: picked ? "auto" : "manual",
         candidate: picked ? { path: picked.path, score: picked.score, reasons: picked.reasons } : null,
+        warnings: bidirWarnings.map((w) => ({ file: w.path, warning: t("api.folderUnreadable", { error: w.error }) })),
       });
     } catch (e) {
       return sendJson(res, e.status || 400, { error: e.message });
@@ -886,7 +899,7 @@ async function handle(req, res, opts = {}) {
       target = dirname(file);
     }
     try {
-      revealPath(file, target === file);
+      await revealPath(file, target === file);
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantReveal", { error: e.message }) });
     }
@@ -1113,6 +1126,8 @@ async function handle(req, res, opts = {}) {
     const payload = body.event && typeof body.event === "object" ? body.event : {};
     const rangeRaw = Math.max(1, Math.round(rangeM / metersPerRaw));
     let geometryChanged = false;
+    let autodetectWarnings = [];
+    let detectParams = null;
 
     try {
       if (action === "add") {
@@ -1126,9 +1141,12 @@ async function handle(req, res, opts = {}) {
       } else if (action === "detect") {
         // Replace the whole table with what the detector sees on the trace. The
         // instrument summary is kept as is and only its loss window is clipped.
-        const detected = detectEvents(toModel(sor, file, { trace: true }), body.options ?? {});
-        if (detected.length === 0) return sendJson(res, 400, { error: t("api.autodetectEmpty") });
-        events = toSorEvents(detected, { toRaw, toDb1000, rangeRaw });
+        const options = normalizeDetectionOptions(body.options ?? {});
+        const detected = detectTrace(toModel(sor, file, { trace: true }), options);
+        if (detected.events.length === 0) return sendJson(res, 400, { error: t("api.autodetectEmpty") });
+        events = toSorEvents(detected, { toRaw, toDb1000, rangeRaw, maxEvents: options.maxEvents });
+        autodetectWarnings = events.warnings ?? [];
+        detectParams = detectionSummary(options);
         geometryChanged = true;
       } else {
         return sendJson(res, 400, { error: t("api.unknownEventAction") });
@@ -1153,7 +1171,9 @@ async function handle(req, res, opts = {}) {
     try {
       out = rewriteSor(buf, {
         events: { events, summary },
-        mark: { version: VERSION, date: new Date().toISOString(), operations: operation },
+        mark: detectParams
+          ? { version: VERSION, date: new Date().toISOString(), operations: "detect", params: detectParams }
+          : { version: VERSION, date: new Date().toISOString(), operations: operation },
       });
     } catch (e) {
       return sendJson(res, 400, { error: t("api.cantRebuild", { error: e.message }) });
@@ -1175,6 +1195,7 @@ async function handle(req, res, opts = {}) {
       summaryAdjusted: adjusted,
       crcRecalculated: out.crcRecalculated === true,
       crcWarning: crcWarning(out, t),
+      warnings: autodetectWarnings,
     });
   }
 
@@ -1567,6 +1588,7 @@ export function startGui({
   profileDir = stateDir(),
   langFile,
   maxRequestBytes = MAX_REQUEST_BYTES,
+  collectOptions = {},
 } = {}) {
   const secret = token || randomBytes(16).toString("hex");
   const allowed = new Set();
@@ -1586,7 +1608,7 @@ export function startGui({
   if (!initialLang) initialLang = detectLang();
   const runtime = { lang: initialLang, langFile: langPath, profileDir, maxRequestBytes };
   const server = createServer((req, res) => {
-    handle(req, res, { onQuit, token: secret, allowed, dialogs, runtime }).catch((e) => {
+    handle(req, res, { onQuit, token: secret, allowed, dialogs, runtime, collectOptions }).catch((e) => {
       try {
         sendJson(res, e?.status || 500, { error: e?.message ?? String(e) });
       } catch {
@@ -1600,7 +1622,11 @@ export function startGui({
     server.listen(port, "127.0.0.1", () => {
       const actual = server.address().port;
       const url = `http://127.0.0.1:${actual}/?token=${secret}`;
-      if (openBrowser) openUrl(url);
+      if (openBrowser) {
+        openUrl(url).catch((e) => {
+          console.error(translator(runtime.lang)("api.cantOpenBrowser", { error: e.message }));
+        });
+      }
       resolvePromise({
         url,
         token: secret,

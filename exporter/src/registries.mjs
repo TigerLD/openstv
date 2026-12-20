@@ -146,7 +146,10 @@ export function serializeRegistries(custom) {
   return JSON.stringify(data, null, 2);
 }
 
-// Accepts either the exported envelope or a bare list of entries for one kind.
+// Accepts the exported envelope { version, otdr, cables } or an explicit
+// { kind: "otdr" | "cables", entries: [...] } list. A bare JSON array is
+// rejected: the same shape describes both kinds, so guessing "OTDR" would
+// silently drop a cable list.
 export function parseRegistries(textValue) {
   let data;
   try {
@@ -155,9 +158,19 @@ export function parseRegistries(textValue) {
     throw new Error("invalid JSON");
   }
   if (Array.isArray(data)) {
-    return normalizeRegistries({ otdr: data, cables: [] });
+    throw new Error("invalid registry: expected { otdr, cables } or { kind, entries }");
   }
   if (!data || typeof data !== "object") throw new Error("invalid JSON");
+  if (data.kind !== undefined) {
+    const kind = String(data.kind).toLowerCase();
+    if ((kind !== "otdr" && kind !== "cables") || !Array.isArray(data.entries)) {
+      throw new Error('invalid registry: kind must be "otdr" or "cables" with an entries array');
+    }
+    return normalizeRegistries(kind === "otdr" ? { otdr: data.entries } : { cables: data.entries });
+  }
+  if (!Array.isArray(data.otdr) && !Array.isArray(data.cables)) {
+    throw new Error("invalid registry: expected otdr and/or cables arrays");
+  }
   return normalizeRegistries(data);
 }
 
@@ -167,5 +180,10 @@ export function findRegistryEntry(entries, id) {
 
 export function cableAttenuation(cable, wavelengthNm) {
   if (!cable) return null;
-  return Number(wavelengthNm) === 1310 ? cable.att1310 : cable.att1550;
+  const nm = Number(wavelengthNm);
+  if (nm === 1310) return cable.att1310 ?? null;
+  if (nm === 1550) return cable.att1550 ?? null;
+  // A cable registry stores attenuation for 1310 and 1550 nm only. Returning
+  // the 1550 value for 1625 nm would silently use the wrong wavelength.
+  return null;
 }

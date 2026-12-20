@@ -65,6 +65,19 @@ export function toModel(sor, name = "", { trace = true } = {}) {
     integrityIssues: sor.integrityIssues ?? [],
     trace: trace && sor.data ? Float64Array.from(sor.data.points) : new Float64Array(0),
   };
+  // A sample of 65535 is the SOR "no data" marker. Its level depends on the
+  // file's reference level, so it is passed to the detector explicitly instead
+  // of being guessed from the trace (a sentinel may coincide with the floor).
+  if (trace && sor.data) {
+    const data = sor.data;
+    let count = 0;
+    for (let i = 0; i < data.raw.length; i++) if (data.raw[i] === 65535) count++;
+    model.traceNoDataDb = (data.ref - 65535) * data.scale;
+    model.traceNoDataCount = count;
+  } else {
+    model.traceNoDataDb = null;
+    model.traceNoDataCount = 0;
+  }
   model.fiberLengthM = fiberLengthM(model);
   const computed = fiberComputedLoss(model);
   model.fiberComputedLossDb = computed.db;

@@ -1,7 +1,7 @@
 // Minimal, dependency-free SR-4731 (Bellcore/Telcordia) SOR parser.
-// Supports v2.x (named blocks + Map). v1 files are rejected with a clear error:
-// they have no Map and no block sizes, and no v1 sample is available to verify
-// a reader. Units follow what the instrument actually wrote; see notes/05.
+// Reads v2.x (named blocks + Map) and v1 (block table only, see readBlockTable
+// in blocks.mjs); v1 samples are covered by tests/public-v1.test.mjs. Units
+// follow what the instrument actually wrote; see notes/05.
 
 import { decodeField } from "./text.mjs";
 import { translator } from "./i18n.mjs";

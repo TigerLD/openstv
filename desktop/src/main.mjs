@@ -4,25 +4,32 @@
 // in a browser. Here it runs inside an Electron BrowserWindow, so OpenSTV looks
 // and behaves like a normal Windows application: own window, own taskbar icon,
 // no address bar, no tabs.
-import { appendFileSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, unlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, Menu, dialog, screen, shell } from "electron";
 import { startGui } from "../../exporter/src/gui.mjs";
-import { instanceFiles } from "../../exporter/src/instance.mjs";
+import { ensureStateDir, instanceFiles, privateRuntimeDir, writePrivateFile } from "../../exporter/src/instance.mjs";
 import { detectLang, normalizeLang, translator } from "../../exporter/src/i18n.mjs";
 import { navigationDecision, windowOpenDecision } from "./navigation.mjs";
+import { cliInvocation, sorArgument } from "./args.mjs";
+import { focusSecondInstance, loadInterface, wireWebContents } from "./lifecycle.mjs";
+
+// Bundled as CommonJS (app/main.cjs) by desktop/build.mjs. esbuild turns
+// import.meta.url into the file URL of the bundle, so the app folder resolves
+// the same way in the source, the bundle and the packaged app.
+const here = dirname(fileURLToPath(import.meta.url));
 
 // `OpenSTV.exe --cli ...` (and `OpenSTV.exe cli ...`, normalized by the
-// launcher) runs the batch interface instead of opening a window. The CLI is a
-// separate bundle executed by the same Electron binary in Node.js mode, so its
-// output, exit code and process.exit() never touch the GUI process.
-const cliIndex = process.argv.indexOf("--cli");
-if (cliIndex !== -1) {
-  const cliArgs = process.argv.slice(cliIndex + 1);
-  if (cliArgs.length === 0) cliArgs.push("--help");
-  const result = spawnSync(process.execPath, [join(__dirname, "cli.cjs"), ...cliArgs], {
+// launcher or accepted here) runs the batch interface instead of opening a
+// window. The CLI is a separate bundle executed by the same Electron binary in
+// Node.js mode, so its output, exit code and process.exit() never touch the
+// GUI process.
+const cliArgs = cliInvocation(process.argv);
+if (cliArgs) {
+  const result = spawnSync(process.execPath, [join(here, "cli.cjs"), ...cliArgs], {
     stdio: "inherit",
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
   });
@@ -36,21 +43,20 @@ if (cliIndex !== -1) {
 // Electron and Chromium need a private runtime directory on Linux. Minimal
 // sessions (AppImage without systemd, containers) often have no XDG_RUNTIME_DIR,
 // and then the single-instance socket cannot be created. Create a per-user
-// fallback before Electron asks for it.
+// fallback before Electron asks for it; an existing folder must belong to this
+// user and be a real directory, never a symlink planted in /tmp.
 if (process.platform === "linux" && !process.env.XDG_RUNTIME_DIR) {
-  const dir = join(tmpdir(), `openstv-runtime-${process.getuid?.() ?? "user"}`);
   try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    process.env.XDG_RUNTIME_DIR = dir;
-  } catch {
-    // startup will report the real failure below
+    privateRuntimeDir(tmpdir(), process.getuid?.() ?? 0);
+  } catch (e) {
+    console.error(`OpenSTV: cannot create a private runtime directory: ${e.message}`);
   }
 }
 
 const FILES = instanceFiles();
 const LOG_FILE = join(FILES.dir, "openstv-desktop.log");
 try {
-  mkdirSync(FILES.dir, { recursive: true });
+  ensureStateDir(FILES.dir);
 } catch {
   // the first log() call will report the failure path
 }
@@ -96,14 +102,14 @@ function createWindow(url, openPath = null) {
     backgroundColor: "#f2f5f9",
     autoHideMenuBar: true,
     show: false,
-    icon: join(__dirname, "icon.ico"),
+    icon: join(here, "icon.ico"),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
       devTools: false,
-      preload: join(__dirname, "preload.cjs"),
+      preload: join(here, "preload.cjs"),
     },
   });
 
@@ -136,33 +142,11 @@ function createWindow(url, openPath = null) {
   win.webContents.session.setPermissionCheckHandler(() => false);
   win.webContents.on("will-attach-webview", (event) => event.preventDefault());
 
-  // A failed load or a crashed renderer would otherwise leave a blank window
-  // with no explanation. Show the same fatal dialog as a failed startup.
-  win.webContents.on("did-fail-load", (_event, code, description, target, isMainFrame) => {
-    if (!isMainFrame) return;
-    log(`did-fail-load: ${code} ${description} ${target}`);
-    showFatal(`cannot open the interface: ${description} (${code})`);
-  });
-  win.webContents.on("render-process-gone", (_event, details) => {
-    log(`render-process-gone: ${details?.reason ?? "unknown"}`);
-    showFatal(`the interface process stopped: ${details?.reason ?? "unknown"}`);
-  });
+  wireWebContents(win.webContents, { log, showFatal });
 
   const target = openPath ? `${url}&open=${encodeURIComponent(openPath)}` : url;
-  win.loadURL(target).catch((e) => {
-    log(`loadURL failed: ${e?.message ?? e}`);
-    showFatal(`cannot open the interface: ${e?.message ?? e}`);
-  });
+  loadInterface(win.webContents, target, { log, showFatal });
   return win;
-}
-
-// A .sor path on the command line (double-click, drag onto the exe, "Open
-// with") opens that trace. Electron passes the file name as a plain argument.
-function sorArgument(argv) {
-  for (const arg of argv.slice(1)) {
-    if (typeof arg === "string" && /\.sor$/i.test(arg)) return arg;
-  }
-  return null;
 }
 
 function openInWindow(path) {
@@ -244,11 +228,12 @@ async function boot() {
 
   const port = new URL(started.url).port;
   // Diagnostics: lets tools (and the CLI) find the running instance. The token
-  // is a credential, so it lives in the profile and is removed on exit.
+  // is a credential, so it lives in the profile and is removed on exit. Both
+  // files go through the same private writer as the CLI uses (0700 dir, 0600
+  // file on POSIX).
   try {
-    mkdirSync(FILES.dir, { recursive: true });
-    writeFileSync(FILES.port, port, { encoding: "utf8", mode: 0o600 });
-    writeFileSync(FILES.token, started.token, { encoding: "utf8", mode: 0o600 });
+    writePrivateFile(FILES.port, String(port));
+    writePrivateFile(FILES.token, started.token);
   } catch {
     // not critical
   }
@@ -279,12 +264,7 @@ if (!app.requestSingleInstanceLock()) {
   app.setAppUserModelId("ru.openstv.app");
 
   app.on("second-instance", (_event, argv) => {
-    log("second instance signal -> focusing window");
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-    openInWindow(sorArgument(argv));
+    focusSecondInstance(mainWindow, argv, { log, openInWindow });
   });
 
   app.whenReady().then(async () => {

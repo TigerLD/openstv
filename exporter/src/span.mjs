@@ -67,7 +67,14 @@ export function eventConditionLabel(condition, lang = "ru") {
   const number = asNumber(condition.number);
   if (number != null) return t("report.condition.event", { n: number });
   const parts = [];
-  if (condition.type) parts.push(t("report.condition.type", { type: condition.type }));
+  if (condition.type) {
+    // Conditions name one of the event kinds ("loss", "reflection", "multi").
+    // Translate the kind and keep an unknown value as written.
+    const kind = String(condition.type).toLowerCase();
+    const key = `report.condition.kind.${kind}`;
+    const label = t(key);
+    parts.push(t("report.condition.type", { type: label === key ? condition.type : label }));
+  }
   const distance = asNumber(condition.distanceM);
   if (distance != null) parts.push(t("report.condition.distance", { km: (distance / 1000).toFixed(3) }));
   const from = asNumber(condition.fromM);

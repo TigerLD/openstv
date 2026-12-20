@@ -5,7 +5,7 @@ import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parseSor, SorError } from "../exporter/src/sor.mjs";
-import { updateSor, readTraceData } from "../exporter/src/writer.mjs";
+import { updateSor, readTraceData, rewriteSor } from "../exporter/src/writer.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const original = readFileSync(joinPath(here, "fixtures", "small.sor"));
@@ -122,6 +122,32 @@ test("readTraceData reports the scale factor stored in the file", () => {
   assert.equal(data.scaleRaw, 2000);
   assert.equal(data.countsPerDb, 2000);
   assert.equal(parseSor(buf).checksum.match, true);
+});
+
+test("readTraceData accepts a mismatched n2 and the rewrite heals it", () => {
+  const { version, entries } = split(original);
+  const copy = entries.map((e) => ({ name: e.name, version: e.version, body: Buffer.from(e.body) }));
+  const dataPts = copy.find((e) => e.name === "DataPts");
+  const n = dataPts.body.readUInt32LE(8);
+  dataPts.body.writeUInt32LE(n + 1, 14); // n2 after "DataPts\0", n, numTraces
+  const buf = assemble(copy, version);
+  const before = parseSor(buf);
+  assert.ok(
+    before.integrityIssues.some((i) => i.code === "points-declared"),
+    "the parser reports the disagreement as a warning"
+  );
+  assert.equal(before.integrity, "warnings");
+
+  const data = readTraceData(buf);
+  assert.equal(data.n, n);
+  assert.equal(data.n2Mismatch, true);
+  assert.equal(data.raw.length, n);
+
+  const out = rewriteSor(buf, { data });
+  const after = parseSor(out);
+  assert.equal(after.integrity, "ok");
+  assert.equal(after.integrityIssues.some((i) => i.code === "points-declared"), false);
+  assert.equal(readTraceData(out).n2Mismatch, false);
 });
 
 test("trace level reference is the instrument noise floor when set", () => {

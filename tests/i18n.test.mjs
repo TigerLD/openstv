@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { detectLang, normalizeLang, translator } from "../exporter/src/i18n.mjs";
-import { renderPage } from "../exporter/src/page.mjs";
+import { renderPage, translatePage } from "../exporter/src/page.mjs";
 import { parseSor, decodeEventType } from "../exporter/src/sor.mjs";
 import { toModel } from "../exporter/src/model.mjs";
 import { eventsCsv } from "../exporter/src/csv.mjs";
@@ -69,10 +69,50 @@ test("the page switches to English without leaking Russian into the interface", 
   // Visible markup (everything outside the script) must be fully translated.
   const markup = en.replace(/<script[\s\S]*?<\/script>/g, "");
   assert.doesNotMatch(markup, /[\u0400-\u04FF]/);
-  // The client script may keep the internal `_испр` suffix, but no UI text.
+  // The client script may keep the internal `_испр` suffix and developer
+  // comments (code, not UI text), but no visible interface string.
   const script = en.slice(en.indexOf("<script"), en.lastIndexOf("</script>"));
-  const cyrillic = [...new Set(script.match(/[\u0400-\u04FF]+/g) ?? [])].filter((s) => s !== "испр");
+  const code = script
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/[^\n]*/g, "");
+  const cyrillic = [...new Set(code.match(/[\u0400-\u04FF]+/g) ?? [])].filter((s) => s !== "испр");
   assert.deepEqual(cyrillic, []);
+});
+
+test("page translation works on segments, never over the raw HTML", () => {
+  const pairs = [
+    ["Файл", "File"],
+    ["Открыть файлы…", "Open files…"],
+    ["Открыть", "Open"],
+    ["дБ", "dB"],
+  ];
+  const html = [
+    '<html lang="ru"><body>',
+    '<button id="Файл" data-ru="Файл" title="Открыть файлы…">Открыть файлы…</button>',
+    '<input placeholder="Файл" value="Файл" aria-label="Файл" alt="Файл" name="Файл">',
+    '<p>Открыть <b>Файл</b> дБ</p>',
+    '<!-- Файл -->',
+    "<style>.Файл::before { content: 'Файл'; }</style>",
+    '<script>const Файл = "Файл"; // Файл',
+    'const re = /Файл|"Файл"/g; /* Файл */ const t = `Файл ${Файл} Открыть`;',
+    "const x = a / b; // 1 / 2 Файл</script>",
+    "</body></html>",
+  ].join("\n");
+  const en = translatePage(html, pairs);
+  assert.match(en, /^<html lang="en">/);
+  // Shown text and whitelisted attributes, longest phrase first.
+  assert.match(en, /title="Open files…">Open files…<\/button>/);
+  assert.match(en, /placeholder="File" value="File" aria-label="File" alt="File"/);
+  assert.match(en, /<p>Open <b>File<\/b> dB<\/p>/);
+  // Markup, ids, data attributes, comments and CSS are not interface text.
+  assert.match(en, /id="Файл" data-ru="Файл"/);
+  assert.match(en, /name="Файл"/);
+  assert.match(en, /<!-- Файл -->/);
+  assert.match(en, /<style>\.Файл::before \{ content: 'Файл'; \}<\/style>/);
+  // Script: literals are translated, identifiers, comments and regexes are not.
+  assert.match(en, /const Файл = "File"; \/\/ Файл/);
+  assert.match(en, /const re = \/Файл\|"Файл"\/g; \/\* Файл \*\/ const t = `File \$\{Файл\} Open`;/);
+  assert.match(en, /const x = a \/ b; \/\/ 1 \/ 2 Файл/);
 });
 
 test("CSV, Excel and the protocol are generated in English on request", async () => {

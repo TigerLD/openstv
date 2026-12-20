@@ -4,7 +4,7 @@ import { renderTracePng } from "./chartpng.mjs";
 import { writeFileExclusive } from "./paths.mjs";
 import { eventConditionLabel, findEventByCondition, spanLossDb } from "./span.mjs";
 import { fiberEndEvent, fiberLoss } from "./fiber.mjs";
-import { noticeText, reportNotices, summaryNotRecalculated } from "./notices.mjs";
+import { instrumentSummaryAbsent, noticeText, reportNotices, summaryNotRecalculated } from "./notices.mjs";
 import { DASH, checksumStateText, integrityText } from "./format.mjs";
 import { translator } from "./i18n.mjs";
 import { decodeEventType } from "./sor.mjs";
@@ -92,7 +92,7 @@ function addInfo(ws, model, t, lang, thresholds, report) {
   if (report.workInfo) {
     rows.push(
       [t(fl.computedIncomplete ? "report.info.computedLossIncomplete" : "report.info.computedLoss"), fl.computedDb == null ? "-" : +fl.computedDb.toFixed(3)],
-      [t("report.info.endLoss"), fl.endEventLossDb == null || fl.endEventLossDb === 0
+      [t("report.info.endLoss"), fl.endEventLossDb == null
         ? "—"
         : +fl.endEventLossDb.toFixed(3)],
       [t("report.info.endLossChoice"), fl.endEventLossChoice == null
@@ -104,7 +104,9 @@ function addInfo(ws, model, t, lang, thresholds, report) {
         : `${fl.mainDb.toFixed(3)} (${fl.mainSource === "instrument" ? t("report.info.mainInstrument") : t("report.info.mainComputed")})${
             fl.endEventLossPending ? t("report.info.endLossPending") : ""
           }`],
-      [t("report.info.summary"), summaryNotRecalculated(model) ? t("report.notice.stale") : t("report.info.summaryInstrument")],
+      [t("report.info.summary"), summaryNotRecalculated(model)
+        ? t("report.notice.stale")
+        : instrumentSummaryAbsent(model) ? t("report.info.summaryAbsent") : t("report.info.summaryInstrument")],
       [t("report.info.otdr"), model.sup.otdr],
       [t("report.info.module"), model.sup.module],
       [t("report.info.moduleSerial"), model.sup.moduleSerial],
@@ -139,8 +141,10 @@ function addInfo(ws, model, t, lang, thresholds, report) {
   }
 }
 
-function addEvents(ws, model, t, lang, thresholds, report) {
+function addEvents(ws, model, t, lang, thresholds, report, maxRows = EXCEL_MAX_ROWS) {
   const limits = report.thresholds ? limitsForWavelength(model.wavelengthNm, thresholds) : null;
+  // Header row, one row per event, two total rows and the optional legend.
+  checkSheetRows(ws.rowCount + 1 + model.events.length + (model.events.length ? 3 : 0), t, maxRows);
   const header = ws.addRow(eventColumns(t, report.units).map((c) => c.header));
   styleHeader(header);
   let exceeded = 0;
@@ -189,7 +193,7 @@ function addEvents(ws, model, t, lang, thresholds, report) {
   }
 }
 
-function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report, charts = true) {
+function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report, charts = true, maxRows = EXCEL_MAX_ROWS) {
   const ws = wb.addWorksheet(sheetName ?? safeSheetName(model.file, new Set(), t));
   ws.columns = [
     { width: 32 },
@@ -233,7 +237,7 @@ function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report, charts
   const h = ws.addRow([t("report.title.events")]);
   h.font = LABEL_FONT;
   ws.addRow([]);
-  addEvents(ws, model, t, lang, thresholds, report);
+  addEvents(ws, model, t, lang, thresholds, report, maxRows);
 
   if (charts && model.trace && model.trace.length > 1) {
     ws.addRow([]);
@@ -261,25 +265,31 @@ function addTraceSheet(wb, model, sheetName, t, lang, thresholds, report, charts
 
 // One row per event across every trace: useful for sorting and filtering
 // splices, connectors and reflective events on a whole cable.
-function addEventSummarySheet(wb, models, t, lang, localTime = false, units = "km") {
+function addEventSummarySheet(wb, models, t, lang, report, maxRows = EXCEL_MAX_ROWS) {
+  const totalEvents = models.reduce((n, m) => n + m.events.length, 0);
+  checkSheetRows(1 + totalEvents, t, maxRows);
   const ws = wb.addWorksheet(t("report.sheet.events"));
-  const header = ws.addRow([
+  const units = report.units;
+  const showComment = report.comment !== false;
+  const columns = [
     t("report.csv.file"), t("report.csv.date"), t("report.csv.cable"), t("report.csv.fiber"),
     t("report.csv.number"), t("report.csv.type"),
     t(units === "m" ? "report.csv.distanceM" : "report.csv.distanceKm"),
     t("report.csv.lossDb"), t("report.csv.reflectionDb"), t("report.csv.slope"),
-    t("report.csv.comment"),
-  ]);
+  ];
+  if (showComment) columns.push(t("report.csv.comment"));
+  const header = ws.addRow(columns);
   styleHeader(header);
   ws.columns = [
     { width: 34 }, { width: 20 }, { width: 14 }, { width: 10 }, { width: 6 },
-    { width: 22 }, { width: 16 }, { width: 14 }, { width: 16 }, { width: 18 }, { width: 32 },
+    { width: 22 }, { width: 16 }, { width: 14 }, { width: 16 }, { width: 18 },
+    ...(showComment ? [{ width: 32 }] : []),
   ];
   for (const m of models) {
     for (const e of m.events) {
-      const row = ws.addRow([
+      const row = [
         m.file,
-        fmtDate(m.date, localTime),
+        fmtDate(m.date, report.localTime),
         m.gen.cableId,
         m.gen.fiberId,
         e.number,
@@ -288,17 +298,27 @@ function addEventSummarySheet(wb, models, t, lang, localTime = false, units = "k
         e.spliceLossDb == null ? DASH : +e.spliceLossDb.toFixed(3),
         e.reflectionLossDb == null ? DASH : +e.reflectionLossDb.toFixed(3),
         e.slopeDbPerKm == null ? DASH : +e.slopeDbPerKm.toFixed(3),
-        e.comment,
-      ]);
-      row.eachCell((cell, col) => {
+      ];
+      if (showComment) row.push(e.comment);
+      const added = ws.addRow(row);
+      added.eachCell((cell, col) => {
         cell.border = BORDER;
         if (col >= 7 && col <= 10) cell.numFmt = "0.000";
-        cell.alignment = { vertical: "top", wrapText: col === 11 };
+        if (showComment && col === 11) cell.alignment = { vertical: "top", wrapText: true };
       });
     }
   }
   ws.views = [{ state: "frozen", ySplit: 1 }];
   return ws;
+}
+
+// Excel stores at most 1,048,576 rows per sheet (header included). A batch of
+// traces can exceed that, and ExcelJS would happily build a file Excel then
+// refuses to open, so the workbook builder checks the projected size first.
+export const EXCEL_MAX_ROWS = 1_048_576;
+
+function checkSheetRows(rows, t, max = EXCEL_MAX_ROWS) {
+  if (rows > max) throw new Error(t("report.tooManyRows", { rows, max }));
 }
 
 // Excel limits sheet names to 31 characters and measures them in UTF-16 code
@@ -356,6 +376,7 @@ export async function buildWorkbook(models, {
   thresholds = null,
   report = null,
   charts = true,
+  maxRows = EXCEL_MAX_ROWS,
 } = {}) {
   const t = translator(lang);
   const opts = normalizeReportOptions(report);
@@ -365,6 +386,7 @@ export async function buildWorkbook(models, {
   wb.created = new Date();
 
   if (summary && models.length > 1) {
+    checkSheetRows(1 + models.length, t, maxRows);
     const ws = wb.addWorksheet(t("report.sheet.summary"));
     const cols = [
       t("report.csv.file"), t("report.csv.date"), t("report.csv.wavelength"), t("report.csv.cable"),
@@ -408,7 +430,7 @@ export async function buildWorkbook(models, {
       added.eachCell((cell) => (cell.border = BORDER));
     }
     ws.views = [{ state: "frozen", ySplit: 1 }];
-    addEventSummarySheet(wb, models, t, lang, opts.localTime, opts.units);
+    addEventSummarySheet(wb, models, t, lang, opts, maxRows);
   }
 
   const usedSheets = new Set([
@@ -416,7 +438,7 @@ export async function buildWorkbook(models, {
     t("report.sheet.events").toLowerCase(),
   ]);
   for (const m of models) {
-    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets, t), t, lang, thresholds, opts, drawCharts);
+    addTraceSheet(wb, m, safeSheetName(m.file, usedSheets, t), t, lang, thresholds, opts, drawCharts, maxRows);
   }
   return wb;
 }
@@ -431,9 +453,11 @@ export async function writeWorkbook(path, models, opts) {
 // including fibre attenuation of every span in between. Mirrors the extended
 // report for GPON sections. The returned `rows` is the number of traces that
 // actually produced a data row; skipped traces are listed on the sheet.
-export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, lang = "ru", report = null } = {}) {
+export async function writeSpanReport(path, models, { eventA = 1, eventB = 2, lang = "ru", report = null, maxRows = EXCEL_MAX_ROWS } = {}) {
   const t = translator(lang);
   const opts = normalizeReportOptions(report);
+  // Title, header, notes and the optional curve margin on top of one row per trace.
+  checkSheetRows(12 + models.length, t, maxRows);
   const wb = new ExcelJS.Workbook();
   wb.creator = "OpenSTV";
   wb.created = new Date();

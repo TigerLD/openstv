@@ -35,6 +35,19 @@ test("condition labels are readable and do not invent a norm", () => {
   assert.equal(eventConditionLabel({}), "любое событие");
 });
 
+test("condition labels translate the event kind instead of echoing it", () => {
+  assert.equal(eventConditionLabel({ type: "loss" }), "тип потерь");
+  assert.equal(eventConditionLabel({ type: "reflection" }), "тип отражения");
+  assert.equal(eventConditionLabel({ type: "reflection" }, "en"), "type reflection");
+  assert.equal(
+    eventConditionLabel({ type: "multi", fromM: 400, toM: 1600 }, "ru"),
+    "тип мульти, диапазон 0.400–1.600 км"
+  );
+  assert.equal(eventConditionLabel({ type: "loss" }, "en"), "type loss");
+  // An unknown kind is shown as written rather than dropped or replaced.
+  assert.equal(eventConditionLabel({ type: "custom" }), "тип custom");
+});
+
 test("span loss adds splice losses and fibre attenuation between the events", () => {
   const loss = spanLossDb(model, events[0], events[2]).db;
   // 0.2 + 0.35*0.5 (0.5 km) + 0.1 + 0.35*1.0 (1.0 km)

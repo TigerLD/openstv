@@ -2,7 +2,7 @@
 // %TEMP%: the token is a credential and must live in the user profile only.
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 
 export function stateDir(env = process.env, platform = process.platform) {
   if (platform === "win32") {
@@ -42,6 +42,31 @@ export function writePrivateFile(file, text) {
   } catch {
     // best effort
   }
+}
+
+// Linux sessions without XDG_RUNTIME_DIR need a private runtime folder for
+// Electron's single-instance socket. It lives in the temp directory, so an
+// existing entry with the expected name must be a real directory owned by this
+// user and nothing else: a symlink or another user's folder is refused rather
+// than reused. Returns the directory and sets XDG_RUNTIME_DIR in `env`.
+export function privateRuntimeDir(tmp, uid, env = process.env) {
+  const dir = join(tmp, `openstv-runtime-${uid}`);
+  let stat = null;
+  try {
+    stat = lstatSync(dir);
+  } catch {
+    // not created yet
+  }
+  if (!stat) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    stat = lstatSync(dir);
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== uid) {
+    throw new Error(`runtime directory ${dir} is not a private directory of the current user`);
+  }
+  chmodSync(dir, 0o700);
+  env.XDG_RUNTIME_DIR = dir;
+  return dir;
 }
 
 export function launcherDir(env = process.env, platform = process.platform) {

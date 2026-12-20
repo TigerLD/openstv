@@ -215,3 +215,83 @@ test("the launcher forwards the CLI output and the exit code", { skip }, () => {
   assert.equal(result.status, 16, `the child's exit code is returned: ${result.stdout ?? ""}${result.stderr ?? ""}`);
   assert.match(result.stdout ?? "", /\/COPY:DAT/, "the child's stdout reaches the caller");
 });
+
+test("the launcher accepts the cli alias but not a longer word", { skip }, () => {
+  prepare();
+  const current = makeVersion("1.7.1");
+  copyFileSync(
+    join(process.env.SystemRoot ?? "C:\\Windows", "System32", "robocopy.exe"),
+    join(current, "OpenSTV.exe"),
+  );
+  // `cli` without dashes is normalized to `--cli` and still waits for the
+  // child and forwards its exit code and output.
+  const alias = spawnSync(launcher, ["cli", "--help"], { encoding: "utf8", timeout: 120000 });
+  assert.equal(alias.status, 16, `the cli alias failed: ${alias.stdout ?? ""}${alias.stderr ?? ""}`);
+  assert.match(alias.stdout ?? "", /\/COPY:DAT/, "the child's stdout reaches the caller");
+  // `--clix` is not `--cli`: the whole argument is compared, so it takes the
+  // GUI path (fire and forget) instead of the waiting CLI path.
+  const longer = spawnSync(launcher, ["--clix", "--help"], { encoding: "utf8", timeout: 120000 });
+  assert.notEqual(longer.status, 16, "--clix must not be taken for --cli");
+});
+
+// A stand-in OpenSTV.exe that prints every command-line argument it received,
+// one per line. Compiled with the .NET Framework csc that ships with Windows;
+// robocopy cannot echo its argv, and the point of the test is the exact bytes
+// the child gets, not whether it exits cleanly.
+function compileArgDump(target) {
+  const src = join(root, "argdump.cs");
+  writeFileSync(
+    src,
+    [
+      "using System;",
+      "class ArgDump {",
+      "  static int Main(string[] args) {",
+      "    foreach (string a in args) Console.WriteLine(\"arg=\" + a);",
+      "    return 0;",
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  for (const framework of ["Framework64", "Framework"]) {
+    const csc = join(
+      process.env.SystemRoot ?? "C:\\Windows",
+      "Microsoft.NET",
+      framework,
+      "v4.0.30319",
+      "csc.exe",
+    );
+    if (!existsSync(csc)) continue;
+    const compiled = spawnSync(csc, ["/nologo", `/out:${target}`, src], { encoding: "utf8", timeout: 120000 });
+    assert.equal(compiled.status, 0, `csc failed: ${compiled.stdout ?? ""}${compiled.stderr ?? ""}`);
+    return true;
+  }
+  return false;
+}
+
+test("the launcher passes metacharacters and spaces through untouched", { skip }, () => {
+  prepare();
+  const current = makeVersion("1.7.1");
+  const stub = join(current, "OpenSTV.exe");
+  if (!compileArgDump(stub)) return;
+  const cable = "a & b | c > d < e ^ f % g h i";
+  const path = "C:\\traces\\line 1.sor";
+  const sentinel = join(root, "d");
+  const result = spawnSync(launcher, ["--cli", "transform", "--cable", cable, path], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 120000,
+  });
+  assert.equal(result.status, 0, `the launcher failed: ${result.stdout ?? ""}${result.stderr ?? ""}`);
+  const lines = (result.stdout ?? "").trim().split(/\r?\n/);
+  assert.deepEqual(lines, [
+    "arg=--cli",
+    "arg=transform",
+    "arg=--cable",
+    `arg=${cable}`,
+    `arg=${path}`,
+  ]);
+  // No shell was involved: `>` did not create a file named `d`.
+  assert.ok(!existsSync(sentinel), "the shell metacharacters were not interpreted");
+});

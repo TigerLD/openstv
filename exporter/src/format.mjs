@@ -6,7 +6,10 @@
 export const DASH = "—";
 
 export function numberOrDash(value, digits = 3) {
-  return value == null || !Number.isFinite(Number(value)) ? DASH : Number(value).toFixed(digits);
+  if (value == null || !Number.isFinite(Number(value))) return DASH;
+  const text = Number(value).toFixed(digits);
+  // A tiny negative value rounds to "-0.000"; that is zero, not a negative loss.
+  return /^-0(?:\.0+)?$/.test(text) ? text.slice(1) : text;
 }
 
 // Human-readable CRC variant, shared by the CLI, GUI and reports. The two

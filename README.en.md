@@ -15,7 +15,7 @@ Third-party components and their licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-
 
 ## Changelog
 
-What's new in 1.8.0 and earlier versions is in [CHANGELOG.en.md](CHANGELOG.en.md).
+What's new in 1.8.1 and earlier versions is in [CHANGELOG.en.md](CHANGELOG.en.md).
 
 ## Download
 
@@ -23,9 +23,9 @@ Ready-to-use files are in [Releases](https://github.com/TigerLD/openstv/releases
 
 | File | Purpose |
 |---|---|
-| `OpenSTV-1.8.0-win64.exe` | desktop app with its own Windows window (the only variant) |
-| `OpenSTV-1.8.0.AppImage` | Linux: the same app without installation (needs FUSE 2) |
-| `openstv-desktop_1.8.0_amd64.deb` | Linux: package for Debian/Ubuntu |
+| `OpenSTV-1.8.1-win64.exe` | desktop app with its own Windows window (the only variant) |
+| `OpenSTV-1.8.1.AppImage` | Linux: the same app without installation (needs FUSE 2) |
+| `openstv-desktop_1.8.1_amd64.deb` | Linux: package for Debian/Ubuntu |
 
 There are no separate `*-browser.exe` or `*-cli.exe` files in the release any
 more. The command line is available in the main file:
@@ -34,13 +34,14 @@ the standalone SEA build can be built manually (`exporter/build.mjs`) and are no
 part of the release.
 
 Nothing needs to be installed. On the first run the desktop version unpacks
-into `%LOCALAPPDATA%\OpenSTV\1.8.0`; subsequent launches are instant.
+into `%LOCALAPPDATA%\OpenSTV\1.8.1`; subsequent launches are instant.
 The files are unsigned, so Windows SmartScreen may show a warning.
 
 ## Features
 
-Statuses: **[x]** — verified by a test or by running, **[~]** — implemented
-without an automated test, **[ ]** — not implemented.
+Statuses: **[x]** — verified by a test or by running and accepted,
+**[~]** — implemented but not fully verified or experimental,
+**[ ]** — not implemented.
 
 - [x] The SOR format is documented — `notes/05-sor-format.md`
 - [x] SR-4731 v2 parser (Bellcore 2.0) and v1 reading (Bellcore 1.0),
@@ -86,9 +87,12 @@ without an automated test, **[ ]** — not implemented.
   protocols — `tests/registries.test.mjs`, `tests/api.test.mjs`
 - [x] Editing the trace passport and events (add/edit/delete) with CRC
   recalculation — API tests `tests/api.test.mjs`, `tests/server.test.mjs`
-- [x] Automatic event detection on a trace: the "Auto-detect" button, the
-  `detect` action of `POST /api/event` and the `detect` CLI command —
-  `tests/autodetect.test.mjs`
+- [~] Automatic event detection on a trace — an experimental feature, enabled
+  in settings: the "Auto-detect (experimental)" button, the `detect` action of
+  `POST /api/event` and the `detect` CLI command replace the table with the
+  events found. On real traces the quality is still low (metrics are in the
+  "Automatic event detection" section), and the result always needs an
+  operator's review — `tests/autodetect.test.mjs`
 - [x] Trimming by A/B cursors and noise reduction of a section — API tests
 - [x] A→B span report and FOC-RD-4 / RD-6 / PTE-8 protocols (HTML templates;
   the attenuation norm is set manually) — API tests
@@ -154,13 +158,9 @@ The same file also works as a command line (`--cli`/`cli`), so a separate
 `OpenSTV-cli.exe` is no longer needed. The standalone SEA browser build remains
 in `exporter/build.mjs` for manual builds and is not part of the release.
 
-SHA-256 checksums of the 1.8.0 build:
-
-| File | Size | SHA-256 |
-|---|---|---|
-| `OpenSTV-1.8.0-win64.exe` | 112 456 463 | `CC06D7405BE582FA8D230E7BD509859077C59BC62AF8F7E0F39AC6600AFC52CE` |
-| `OpenSTV-1.8.0.AppImage` | 101 363 049 | `F0B99CFD4AB0F0F652BF1B4071F1C4EA6E287E0A78B07226365F1B35121AB80D` |
-| `openstv-desktop_1.8.0_amd64.deb` | 101 923 208 | `4B4387B99546DDE26B848B478DDDEF60B54C9EE2D539BB725F67B857B6369A45` |
+The 1.8.1 builds and their SHA-256 checksums are published in the
+[Releases](https://github.com/TigerLD/openstv/releases) section together with
+the files.
 
 ### Desktop app (Electron)
 
@@ -174,7 +174,7 @@ bar or tabs, no application menu. Inside is the same local interface
 variants.
 
 The file is a thin NSIS launcher: on the first run it shows progress and unpacks
-the program into `%LOCALAPPDATA%\OpenSTV\<version>` (a few seconds, ~300 MB),
+the program into `%LOCALAPPDATA%\OpenSTV\<version>` (a few seconds, ~360 MB),
 then launches it. Subsequent runs use the unpacked copy and start immediately.
 After a successful unpack the launcher removes the folders of other versions;
 the "keep the previous version" setting in the interface stops that, and the
@@ -238,7 +238,11 @@ Common interface:
 - choosing a trace folder (the "Browse…" button opens a system dialog),
   recursive traversal;
 - dragging files and folders into the window (in the Electron desktop version;
-  a browser does not expose the file path);
+  a browser does not expose the file path); dragging a file out of a drive
+  root needs a separate confirmation;
+- scanning a drive root (`C:\`, `E:\`) requires confirmation in a dialog;
+  cancelling leaves the list unchanged, and unreadable folders are reported as
+  warnings;
 - an interface in the style of a classic OTDR viewer: menu bar, toolbar, file
   list on the left, trace and event table in the centre, parameters on the
   right, status bar with cursors and LSA at the bottom;
@@ -338,7 +342,44 @@ automatically; a file matching the source path is never overwritten.
 `--min-reflection` (1.5 dB), `--noise-margin` (6 dB), `--step-sigma` (6),
 `--min-spacing` (1 m), `--dry-run`, `--quiet`. The command finds events on the
 trace itself, replaces the table and writes `<name>_events.sor` into the
-`--out-dir` folder; the source file is never modified.
+`--out-dir` folder; the source file is never modified. The feature is
+experimental (see below).
+
+### Automatic event detection (experimental)
+
+The feature stays hidden until "Experimental features" is enabled in settings;
+turning it on shows a warning that the result needs a manual review. The reason
+is the quality on real records. Measured on 39 files from `tests/fixtures-real`
+and `tests/fixtures-public` (38 with events): 19 of 242 instrument events were
+found (8% recall), 19 of the 150 detected events matched (13% precision), and
+the median loss error on matched events was 0.505 dB. The far-end position
+matched the instrument on none of the 33 files where it could be compared
+(median offset 422 m). Through the API, detection wrote 31 of 39 files: 5
+reported "no events found", 2 were SOR v1 without a Map block, and 1 had no
+event block.
+
+How the detector works: it estimates the noise floor from the lowest stable
+level, takes the longest continuous run 6 dB above it as the signal, and looks
+for steps (difference of the medians before and after a point at 6σ
+significance and from 0.05 dB) and peaks 1.5 dB above the trend. The far end
+is placed at a sustained drop into the noise; when the record ends while the
+signal is still present, no end is created and a warning "end of record, not
+the fibre end" is reported.
+
+The reflection estimate is stored separately: `reflectionHeightDb` is the peak
+height over the wide trend (`base[i] − trend[i]`). It is not the instrument's
+ORL: the height depends on the pulse and the receiver and saturates on strong
+peaks, so detected reflections keep `reflectionLossDb` empty (`null`) and it is
+never compared with instrument thresholds. The only exception is the far-end
+marker: `reflectionLossDb = −45` dB (the SOR convention "reflective end, loss
+not measured") with `reflectionPlaceholder = true`.
+
+The result is marked in `SupParams.other`: "autodetect OpenSTV <version>,
+op=detect, <parameters>". The protocol, Excel and CSV carry the block "Events
+were found automatically and require an operator's review", and the verdict is
+always "needs review".
+
+Details and limitations: `notes/11-autodetect.md`.
 
 If Windows shows SmartScreen for an unsigned exe: "More info" →
 "Run anyway".
@@ -382,12 +423,15 @@ $env:PATH = "<Node folder>;$env:PATH"   # so that npm can find node
 & <Node folder>\node.exe .\build.mjs     # -> dist\OpenSTV.exe
 ```
 
-`build.mjs` performs four steps: an esbuild bundle of `cli.mjs` into CommonJS,
-`node --experimental-sea-config` (blob), a copy of `node.exe`, and blob
-injection through `postject`. Then the PE header is patched: `OpenSTV.exe` gets
-the GUI subsystem (2, no console), `OpenSTV-cli.exe` gets the console subsystem
-(3). The warning `The signature seems corrupted!` is expected — Microsoft's
-signature on the copied `node.exe` is invalid after injection.
+`build.mjs` first checks that it runs on Windows with Node 24.x (it stops with
+an explanation on another OS or Node major), then performs four steps: an
+esbuild bundle of `cli.mjs` into CommonJS, `node --experimental-sea-config`
+(blob), a copy of `node.exe`, and blob injection through `postject`. Then the PE
+header is patched: `OpenSTV.exe` gets the GUI subsystem (2, no console),
+`OpenSTV-cli.exe` gets the console subsystem (3). The warning
+`The signature seems corrupted!` is expected: `postject` overwrites bytes of the
+copied `node.exe`, so Microsoft's signature becomes invalid; the produced exe
+must be signed separately.
 
 ## Layout
 
@@ -401,6 +445,8 @@ openstv/
   exporter/        — parser, exporter and exe build
     cli.mjs        — CLI: gui / inspect / export / csv / transform / detect
     build.mjs      — builds dist/OpenSTV.exe and dist/OpenSTV-cli.exe (SEA)
+    build-host.mjs — SEA build host check (Windows, Node 24.x)
+    src/auth.mjs   — constant-time API token comparison
     src/core.mjs   — shared logic: scanning, reports, transform, detect
     src/autodetect.mjs — event detection on a reflectogram (thresholds, SOR table)
     src/gui.mjs    — local web interface (HTTP routes)
@@ -423,7 +469,11 @@ openstv/
     samples.test.mjs — checks real .sor files from fixtures and OPENSTV_SAMPLES
   desktop/         — desktop app (Electron)
     src/main.mjs   — window + local server launch, --cli mode
+    src/args.mjs   — --cli / cli and .sor path parsing in the launch arguments
+    src/lifecycle.mjs — window loading, renderer crashes, second instance
     build.mjs      — main and cli bundles, win-unpacked and dist/OpenSTV.exe
+    build-args.mjs — packaging flags (--package/--win/--linux) by platform
+    launcher.mjs   — NSIS launcher build and PE subsystem switch
     launcher/      — NSIS script of the single-file launcher
     app/           — icon.ico; main.cjs is created during the build
     tools/         — icon generation, window snapshot for checks
@@ -459,6 +509,7 @@ node .\build.mjs --package  # + dist\OpenSTV.exe
 - `notes/08-feature-gaps.md` — OpenSTV capabilities and what could be added.
 - `notes/09-tst-format.md` — analysis of the Fluke `.tst` format and conclusions from the sample.
 - `notes/10-build-size.md` — comparison of build options by size (Electron, SEA, Tauri, WebView2).
+- `notes/11-autodetect.md` — event detection: algorithm, `reflectionHeightDb` vs ORL, metrics and limitations.
 
 ## Contributors
 

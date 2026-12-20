@@ -28,6 +28,18 @@ export function modificationLine(model) {
   return matches && matches.length ? matches[matches.length - 1].trim() : null;
 }
 
+// An event table produced by the automatic detector is an estimate. Reports
+// must say so and must not present the result as an instrument measurement.
+export function autoDetectionLine(model) {
+  const other = String(model?.sup?.other ?? "");
+  const matches = other.match(/автопоиск OpenSTV[^;\r\n]*/gi);
+  return matches && matches.length ? matches[matches.length - 1].trim() : null;
+}
+
+export function isAutoDetected(model) {
+  return autoDetectionLine(model) !== null || modificationCodes(model).includes("detect");
+}
+
 // Operation codes written by the current writer. Older files only carry the
 // Russian operation name, so it is mapped as well.
 export function modificationCodes(model) {
@@ -54,8 +66,30 @@ export function summaryNotRecalculated(model) {
   return codes.includes("event-edit") || codes.includes("crop");
 }
 
-function localizedLine(line, t) {
-  return line.replace(/,?\s*op=([a-z0-9+-]+)/i, (match, codes) => {
+// A trace without a usable instrument total: the file has no summary block,
+// or the stored value is not marked as the instrument's own. Reports must say
+// "not written" instead of calling it an instrument measurement.
+export function instrumentSummaryAbsent(model) {
+  if (summaryNotRecalculated(model)) return false;
+  const value = model?.summary?.instrumentTotalLossDb;
+  if (Number.isFinite(value)) return false;
+  if (model?.summary?.totalLossSource === "instrument" && Number.isFinite(model.summary.totalLossDb)) {
+    return false;
+  }
+  return true;
+}
+
+function localizedLine(line, t, lang = "ru") {
+  // The writer stores a Russian prefix in SupParams.other; an English report
+  // must not mix scripts. Only the human-readable prefix is translated here,
+  // the operation code is replaced below.
+  let text = String(line);
+  if ((lang ?? "ru").toLowerCase().startsWith("en")) {
+    text = text
+      .replace(/изменено OpenSTV/gi, "modified by OpenSTV")
+      .replace(/автопоиск OpenSTV/gi, "auto-detected by OpenSTV");
+  }
+  return text.replace(/,?\s*op=([a-z0-9+-]+)/i, (match, codes) => {
     const names = codes
       .split("+")
       .map((code) => ({ code, name: t(`report.op.${code}`) }))
@@ -74,9 +108,15 @@ export function reportNotices(model, lang = "ru") {
       text: t("report.notice.simulated"),
     });
   }
+  if (isAutoDetected(model)) {
+    notices.push({
+      kind: "autodetect",
+      text: t("report.notice.autodetect"),
+    });
+  }
   const modified = modificationLine(model);
   if (modified) {
-    notices.push({ kind: "modified", text: t("report.notice.modified", { line: localizedLine(modified, t) }) });
+    notices.push({ kind: "modified", text: t("report.notice.modified", { line: localizedLine(modified, t, lang) }) });
   }
   if (summaryNotRecalculated(model)) {
     notices.push({ kind: "summary", text: t("report.notice.stale") });

@@ -94,8 +94,19 @@ test("JSON export and import round-trip user entries only", () => {
   assert.equal(parsed.cables.length, 1);
   assert.equal(parsed.cables[0].fiberType, "G.652D");
 
-  const bare = parseRegistries('[{"maker":"My","model":"OTDR","wavelengthNm":1310,"ior":1.468}]');
+  const bare = parseRegistries('{"kind":"otdr","entries":[{"maker":"My","model":"OTDR","wavelengthNm":1310,"ior":1.468}]}');
   assert.equal(bare.otdr.length, 1);
+  assert.equal(bare.cables.length, 0);
+  const cableList = parseRegistries(
+    '{"kind":"cables","entries":[{"brand":"Cable B","maker":"Plant","fiberType":"G.655","att1310":0.25,"att1550":0.22,"ior":1.469}]}'
+  );
+  assert.equal(cableList.cables.length, 1);
+  assert.equal(cableList.cables[0].brand, "Cable B");
+  assert.equal(cableList.otdr.length, 0);
+  // A bare array is ambiguous: the same shape is an OTDR list or a cable list.
+  assert.throws(() => parseRegistries('[{"maker":"My","model":"OTDR"}]'), /kind/);
+  assert.throws(() => parseRegistries('{"kind":"fiber","entries":[]}'), /kind/);
+  assert.throws(() => parseRegistries('{"version":1}'), /otdr/);
   assert.throws(() => parseRegistries("not json"), /invalid JSON/);
 });
 
@@ -106,5 +117,6 @@ test("entries are found by id and cable attenuation follows the wavelength", () 
   const cable = findRegistryEntry(merged.cables, "builtin:cable-g652d");
   assert.equal(cableAttenuation(cable, 1310), 0.35);
   assert.equal(cableAttenuation(cable, 1550), 0.21);
-  assert.equal(cableAttenuation(cable, 1625), 0.21);
+  assert.equal(cableAttenuation(cable, 1625), null);
+  assert.equal(cableAttenuation(cable, 1383), null);
 });

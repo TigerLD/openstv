@@ -3,9 +3,9 @@
 // exercised together with the writers.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { startGui } from "../exporter/src/gui.mjs";
@@ -266,4 +266,60 @@ test("protocol, span report and exports are produced through the API", async (t)
   const text = readFileSync(csvPath, "utf8");
   assert.match(text, /Файл;Дата;/);
   assert.match(text, /trace\.sor/);
+});
+
+test("M-13: an unreadable subfolder is returned as a scan warning", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "openstv-scan-warn-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ok = join(dir, "ok");
+  const locked = join(dir, "locked");
+  mkdirSync(ok);
+  mkdirSync(locked);
+  copyFileSync(join(here, "fixtures", "small.sor"), join(ok, "trace.sor"));
+  const readdir = (p, ...args) => {
+    if (String(p) === locked) {
+      const error = new Error("access denied");
+      error.code = "EACCES";
+      throw error;
+    }
+    return readdirSync(p, ...args);
+  };
+  const { url, token, close } = await startGui({
+    port: 0, openBrowser: false, token: "test-token", lang: "ru", langFile: "", collectOptions: { readdir },
+  });
+  t.after(close);
+  const res = await fetch(`${new URL(url).origin}/api/scan`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-openstv-token": token },
+    body: JSON.stringify({ dir }),
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.rows.length, 1);
+  assert.equal(body.rows[0].file, "trace.sor");
+  assert.equal(body.warnings.length, 1);
+  assert.equal(body.warnings[0].file, locked);
+  assert.match(body.warnings[0].warning, /папка недоступна \(EACCES\)/);
+});
+
+test("P0.8: a picked file in a drive root and a drive-root scan need explicit confirmation", async (t) => {
+  const { post } = await setup(t);
+  const root = parse(resolve(tmpdir())).root;
+  const picked = join(root, "openstv-no-such-file.sor");
+  const refused = await post("/api/scan", { files: [picked] });
+  assert.equal(refused.status, 400);
+  const body = await refused.json();
+  assert.equal(body.code, "confirmRoot");
+  assert.match(body.error, /требует явного подтверждения/);
+
+  // The directory form returns the same machine-readable code for the UI.
+  const dirRefused = await post("/api/scan", { dir: root });
+  assert.equal(dirRefused.status, 400);
+  assert.equal((await dirRefused.json()).code, "confirmRoot");
+
+  // With the explicit confirmation the same picked path is accepted (there is
+  // nothing to read there, so the result is an empty list, not an error).
+  const confirmed = await post("/api/scan", { files: [picked], confirmRoot: true });
+  assert.equal(confirmed.status, 200);
+  assert.deepEqual((await confirmed.json()).rows, []);
 });

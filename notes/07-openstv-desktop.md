@@ -12,8 +12,12 @@
 ```
 desktop/
   package.json      electron + electron-builder + esbuild, конфиг сборки
-  build.mjs         esbuild-бандл; с --package — win-unpacked + NSIS-лаунчер
+  build.mjs         esbuild-бандл; с --package / --win — win-unpacked + NSIS-лаунчер
+  build-args.mjs    разбор флагов упаковки по платформе
+  launcher.mjs      сборка dist/OpenSTV.exe через makensis
   src/main.mjs      Electron main: окно + запуск локального сервера
+  src/args.mjs      разбор --cli / .sor в аргументах запуска
+  src/lifecycle.mjs обработчики загрузки, падения рендерера и второго экземпляра
   app/main.cjs      результат сборки (бандл)
   app/icon.ico      иконка приложения
   launcher/openstv.nsi  NSIS-скрипт однофайлового запускателя
@@ -56,7 +60,7 @@ NSIS-запускатель (`launcher/openstv.nsi`), внутри которо�
 Как он работает:
 
 1. Первый запуск: NSIS показывает страницу прогресса и распаковывает
-   приложение в `%LOCALAPPDATA%\OpenSTV\<версия>` (~300 МБ), затем пишет
+   приложение в `%LOCALAPPDATA%\OpenSTV\<версия>` (~360 МБ), затем пишет
    маркер `.complete` и запускает `OpenSTV.exe` из этой папки.
 2. Повторный запуск: маркер есть → `SetSilent silent` в `.onInit` и
    `Abort` в `MUI_PAGE_CUSTOMFUNCTION_PRE`, то есть ни окна, ни распаковки:
@@ -124,11 +128,17 @@ Stub портативного target делает `RMDir /r $INSTDIR` **и пе�
 cd <папка репозитория>\desktop
 $env:PATH="<папка Node>;$env:PATH"
 
-node build.mjs              # только бандл: app/main.cjs
-node build.mjs --package    # win-unpacked + dist/OpenSTV.exe
+node build.mjs              # только бандл: app/main.cjs и app/cli.cjs
+node build.mjs --package    # win-unpacked + dist/OpenSTV.exe (Windows)
+node build.mjs --linux      # AppImage и deb (Linux)
 ```
 
-Три шага `build.mjs`:
+Упаковка включается только явным флагом: `--package` (или `--win`) на
+Windows, `--linux` на Linux; без флага или на чужой платформе сборка
+останавливается с объяснением (`build-args.mjs`). Windows-лаунчер
+собирается в `launcher.mjs`.
+
+`build.mjs` делает следующие шаги:
 
 1. esbuild (`bundle`, `platform: node`, `format: cjs`,
    `external: ["electron"]`) — `exceljs` и парсер SOR оказываются внутри
@@ -156,8 +166,8 @@ esbuild приходит отдельным пакетом `@esbuild/win32-x64` 
 | | `exporter/dist/OpenSTV.exe` | `desktop/dist/OpenSTV.exe` |
 |---|---|---|
 | окно | вкладка браузера | собственное окно |
-| размер | ~92 МБ | ~106 МБ + ~300 МБ после первого запуска |
-| командная строка | есть (`OpenSTV-cli.exe`) | нет |
+| размер | ~92 МБ | ~107 МБ + ~360 МБ после первого запуска |
+| командная строка | есть (`OpenSTV-cli.exe`; вручную) | есть (`--cli` / `cli` в том же `OpenSTV.exe`) |
 | первый запуск | мгновенно | распаковка несколько секунд |
 | внешние зависимости | нет | нет |
 

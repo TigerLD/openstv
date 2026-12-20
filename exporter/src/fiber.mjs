@@ -8,7 +8,7 @@
 // length is unknown and no verdict may be given.
 import { eventKind } from "./span.mjs";
 import { translator } from "./i18n.mjs";
-import { summaryNotRecalculated } from "./notices.mjs";
+import { isAutoDetected, summaryNotRecalculated } from "./notices.mjs";
 
 function sortedEvents(model) {
   return (model?.events ?? []).slice().sort((a, b) => a.distanceM - b.distanceM);
@@ -154,6 +154,17 @@ export function fiberVerdict(model, normPerKm, opts = {}) {
   const t = translator(opts.lang);
   const loss = fiberLoss(model, opts);
   const norm = Number(normPerKm) > 0 ? Number(normPerKm) : null;
+  // An event table found by the automatic detector is an estimate, not an
+  // instrument measurement. Whatever the numbers say, the report may not pass
+  // or fail the link on its own: the operator has to verify the events first.
+  if (isAutoDetected(model)) {
+    return {
+      ...loss,
+      normDb: norm != null && loss.lengthM != null ? norm * (loss.lengthM / 1000) : null,
+      verdict: t("report.verdict.check"),
+      reason: t("report.reason.autodetect"),
+    };
+  }
   if (norm == null) return { ...loss, normDb: null, verdict: t("report.verdict.noNorm") };
   if (loss.lengthM == null) {
     return {

@@ -8,6 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import {
   copyFileSync,
   existsSync,
@@ -22,6 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { startGui } from "../exporter/src/gui.mjs";
 import { parseSor } from "../exporter/src/sor.mjs";
+import { readBlockTable } from "../exporter/src/blocks.mjs";
 import { createSor } from "../exporter/src/generator.mjs";
 import { toModel } from "../exporter/src/model.mjs";
 import { collect, loadEntries, parseDateArg, transformFiles } from "../exporter/src/core.mjs";
@@ -365,6 +367,34 @@ test("P1.7: writeSpanReport returns the rows it wrote and lists skipped traces",
   assert.match(skipped.skipped[0].reason, /событие B/);
 });
 
+test("N-8: the span sheet header says loss per km, not attenuation", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "openstv-review2-span-head-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ExcelJS = createRequire(join(here, "..", "exporter", "package.json"))("exceljs");
+  const model = spanModel();
+  const cases = [
+    ["ru", "Потери участка на км, дБ/км", "Затухание, дБ/км", "Примечание"],
+    ["en", "Span loss per km, dB/km", "Attenuation", "Note"],
+  ];
+  for (const [lang, expected, forbidden, note] of cases) {
+    const saved = await writeSpanReport(join(dir, `span-${lang}.xlsx`), [model], { eventA: 1, eventB: 2, lang });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(readFileSync(saved.out));
+    const rows = [];
+    wb.worksheets[0].eachRow((row) => {
+      const cells = [];
+      row.eachCell((cell) => cells.push(String(cell.value ?? "")));
+      rows.push(cells);
+    });
+    const header = rows.find((r) => r.includes(lang === "ru" ? "Файл" : "File"));
+    assert.ok(header, `${lang}: header row found`);
+    assert.ok(header.includes(expected), `${lang}: ${header.join(" | ")}`);
+    assert.ok(header.includes(note));
+    assert.ok(!header.some((h) => h.includes(forbidden)));
+    if (lang === "en") assert.doesNotMatch(header.join(" "), /[\u0400-\u04FF]/);
+  }
+});
+
 test("P1.7: /api/span returns a row count, not the number of files", async (t) => {
   const { dir, source, post } = await setupApi(t);
   const res = await post("/api/span", {
@@ -425,11 +455,21 @@ test("P1.9: a stale instrument summary is not used after an event edit", () => {
   assert.equal(fiberLoss(model).mainSource, "computed");
 });
 
-test("P1.9: a trace without an instrument summary says so", () => {
-  const model = fiberModel();
+test("P1.9: a trace without an instrument summary says so", async () => {
+  const model = { ...fiberModel(), backscatterDb: -81 };
   model.summary = {};
   assert.equal(instrumentLossDb(model), null);
-  assert.match(readFileSync(join(repo, "exporter", "src", "page.mjs"), "utf8"), /сводка прибором не записана/);
+
+  const flatten = (wb) => {
+    const values = [];
+    wb.worksheets[0].eachRow((row) => row.eachCell((cell) => values.push(cell.value)));
+    return values;
+  };
+  const ru = flatten(await buildWorkbook([model], { summary: false, charts: false }));
+  assert.ok(ru.includes("сводка прибором не записана"));
+  const en = flatten(await buildWorkbook([model], { summary: false, charts: false, lang: "en" }));
+  assert.ok(en.includes("instrument summary not written"));
+  assert.doesNotMatch(en.join(" "), /[\u0400-\u04FF]/);
 });
 
 // ---- P1.10: generated range fields agree with the trace ----------------
@@ -590,16 +630,9 @@ test("P1.16: every value flag refuses to become a boolean", () => {
 });
 
 // ---- P1.17: the launcher never goes through cmd.exe ----------------------
-
-test("P1.17: the NSIS launcher passes $Params directly to OpenSTV.exe", () => {
-  const nsi = readFileSync(join(repo, "desktop", "launcher", "openstv.nsi"), "utf8");
-  const code = nsi.split(/\r?\n/).filter((line) => !line.trim().startsWith(";")).join("\n");
-  assert.doesNotMatch(code, /cmd\.exe/i, "no shell interprets the parameters");
-  assert.match(code, /CreateProcessW/, "the child is started directly");
-  assert.match(code, /bInheritHandles|i 1, i 0/, "the child inherits the console handles");
-  assert.match(code, /\$Params/);
-  assert.doesNotMatch(code, /ExecWait/, "ExecWait loses the launcher's standard handles");
-});
+//
+// Exercised on the real NSIS launcher in tests/launcher.test.mjs (a stand-in
+// OpenSTV.exe prints the exact argv for metacharacters and spaces).
 
 // ---- P2.19: operation codes and the stale-summary notice -----------------
 
@@ -682,24 +715,8 @@ test("P2.21: /api/edit, /api/reveal, /api/logo and /api/quit respond", async (t)
   assert.ok(started.token);
 });
 
-test("P2.21: the Windows CI job builds the launcher and refuses skipped critical tests", () => {
-  const workflow = readFileSync(join(repo, ".github", "workflows", "test.yml"), "utf8");
-  assert.match(workflow, /build-windows:/);
-  assert.match(workflow, /npm ci --prefix desktop/);
-  assert.match(workflow, /--cli --help/);
-  assert.match(workflow, /skipped 0/);
-  assert.match(workflow, /fixtures-public\.sha256/);
-  assert.match(workflow, /cd tests\/fixtures-public/, "the checksum check runs where the files are");
-  assert.ok(existsSync(join(here, "desktop-cdp.test.mjs")), "the CDP smoke test exists");
-});
-
-test("P2.21: the launcher build creates dist before makensis runs", () => {
-  const build = readFileSync(join(repo, "desktop", "build.mjs"), "utf8");
-  const mkdir = build.indexOf("mkdirSync(distDir");
-  const makensis = build.indexOf("run(makensis");
-  assert.ok(mkdir >= 0, "the build creates the dist folder");
-  assert.ok(makensis > mkdir, "the folder exists before makensis writes the exe");
-});
+// The CI workflow wiring and the launcher build step have their own tests in
+// tests/workflow.test.mjs and tests/launcher-build.test.mjs.
 
 // ---- P2.22: version, licence, anonymiser and reproducible fixtures --------
 
@@ -746,27 +763,30 @@ test("P2.22: generated traces are byte-for-byte reproducible", () => {
   );
 });
 
-test("P2.22: the desktop shell reports load failures and opens .sor arguments", () => {
-  const main = readFileSync(join(repo, "desktop", "src", "main.mjs"), "utf8");
-  assert.match(main, /did-fail-load/, "a failed page load is handled");
-  assert.match(main, /render-process-gone/, "a crashed renderer is handled");
-  assert.match(main, /loadURL\([^)]*\)\.catch\(/, "loadURL rejections are caught");
-  assert.match(main, /function sorArgument/, "the command line is parsed for a trace");
-  assert.match(main, /second-instance", \(_event, argv\)/, "a second instance forwards its arguments");
-  assert.match(main, /showFatal/, "failures use the fatal dialog");
-});
+// Desktop shell failures and argument handling are exercised with fake window
+// objects in tests/lifecycle.test.mjs and tests/build-mode.test.mjs.
 
 test("P2.22: an empty Cksum has a clear message", () => {
-  const sor = readFileSync(join(repo, "exporter", "src", "sor.mjs"), "utf8");
-  assert.match(sor, /cksum-empty/);
-  assert.match(sor, /CRC не записаны/);
+  const full = Buffer.from(
+    createSor({ rangeM: 2000, points: 500, events: [{ distanceM: 700, spliceLossDb: 0.2 }] })
+  );
+  const table = readBlockTable(full);
+  const cksum = table.blocks.find((b) => b.name === "Cksum");
+  const nameAt = full.indexOf(Buffer.from("Cksum\0", "latin1"));
+  full.writeUInt32LE(6, nameAt + "Cksum\0".length + 2);
+  const empty = full.subarray(0, cksum.start + "Cksum\0".length);
+
+  const parsed = parseSor(empty);
+  assert.ok(parsed.integrityIssues.some((i) => i.code === "cksum-empty"), "parse warns about the missing CRC");
+  assert.ok(parsed.integrityIssues.some((i) => i.code === "cksum-truncated"));
+
+  const rebuilt = updateSor(empty, { comment: "edited" });
+  const again = parseSor(rebuilt);
+  assert.equal(again.checksumState, "ok-ccitt-false");
+  assert.deepEqual(again.integrityIssues, []);
 });
 
-test("P2.22: the API token is compared in constant time", () => {
-  const gui = readFileSync(join(repo, "exporter", "src", "gui.mjs"), "utf8");
-  assert.match(gui, /timingSafeEqual/);
-  assert.match(gui, /function sameToken/);
-});
+// The constant-time token check is a real function tested in tests/auth.test.mjs.
 
 test("P2.22: downloaded public fixtures match their SHA-256", (t) => {
   const listPath = join(here, "fixtures-public.sha256");
@@ -857,15 +877,5 @@ test("V.2: POST /api/transform rejects a bare numeric flag with 400", async (t) 
   assert.equal((await good.json()).errors.length, 0);
 });
 
-// ---- V.3: Windows CI checks the launcher's argument handling --------------
-
-test("V.3: the Windows job passes metacharacters through the launcher", () => {
-  const workflow = readFileSync(join(repo, ".github", "workflows", "test.yml"), "utf8");
-  assert.match(workflow, /build-windows:/);
-  assert.match(workflow, /npm ci --prefix desktop/);
-  assert.match(workflow, /OpenSTV\.exe --cli --help/);
-  assert.match(workflow, /launcher\.test\.mjs/);
-  assert.match(workflow, /skipped 0/);
-  assert.match(workflow, /a & b \| c > d < e \^ f % g h i/, "the wiring test uses & | > < ^ %");
-  assert.match(workflow, /--cable/, "the metacharacter check goes through the launcher");
-});
+// V.3 (metacharacters through the launcher) is checked structurally in
+// tests/workflow.test.mjs and exercised on Windows by tests/launcher.test.mjs.

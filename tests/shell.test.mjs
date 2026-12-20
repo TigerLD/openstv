@@ -31,9 +31,15 @@ test("powerShellScript keeps the fixed preamble first", () => {
   assert.equal(lines.at(-1), "Write-Output 'x'");
 });
 
-test("spawnDetached launches an executable without a shell", () => {
-  assert.equal(spawnDetached(process.execPath, ["-e", "0"]), true);
-  assert.equal(spawnDetached("definitely-not-a-real-program-xyz", []), true);
+test("spawnDetached launches an executable without a shell", async () => {
+  await spawnDetached(process.execPath, ["-e", "0"]);
+});
+
+test("spawnDetached rejects when the executable cannot be started", async () => {
+  await assert.rejects(
+    spawnDetached("definitely-not-a-real-program-xyz", []),
+    (e) => e && /ENOENT|EACCES/.test(e.code ?? "") || e instanceof Error
+  );
 });
 
 test("runPowerShell returns a promise and does not block the caller", () => {

@@ -55,6 +55,12 @@ test("only a base64 PNG/JPEG data URL is accepted as a logo", () => {
     extension: "png",
     base64: PNG_1X1.split(",")[1],
   });
+  const upperPng = PNG_1X1.replace("image/png", "image/PNG");
+  assert.equal(normalizeReportOptions({ logo: upperPng }).logo, upperPng);
+  assert.deepEqual(reportImage(upperPng), { extension: "png", base64: PNG_1X1.split(",")[1] });
+  const upperJpeg = "data:image/JPEG;base64,/9j/";
+  assert.equal(normalizeReportOptions({ logo: upperJpeg }).logo, upperJpeg);
+  assert.deepEqual(reportImage(upperJpeg), { extension: "jpeg", base64: "/9j/" });
   assert.equal(normalizeReportOptions({ logo: "file:///logo.png" }).logo, "");
   assert.equal(normalizeReportOptions({ logo: "data:image/gif;base64,AAAA" }).logo, "");
   assert.equal(reportImage("not a data url"), null);
@@ -98,6 +104,27 @@ test("work information can be hidden without losing the notice row", async () =>
   assert.ok(values.includes("Примечание"));
 });
 
+test("M-11: report.comment=false hides comments on the events sheet", async () => {
+  const m = model();
+  const a = { ...m, file: "a.sor" };
+  const b = { ...m, file: "b.sor" };
+
+  const shown = await buildWorkbook([a, b], { report: normalizeReportOptions({}) });
+  const shownSheet = shown.getWorksheet("События");
+  assert.ok(shownSheet, "the events sheet is present");
+  const shownValues = cellTexts(shownSheet);
+  assert.ok(shownValues.includes("Комментарий"));
+  assert.ok(shownValues.includes(m.events[0].comment));
+
+  const hidden = await buildWorkbook([a, b], { report: normalizeReportOptions({ comment: false }) });
+  const hiddenSheet = hidden.getWorksheet("События");
+  assert.ok(hiddenSheet, "the events sheet stays without the comment column");
+  const hiddenValues = cellTexts(hiddenSheet);
+  assert.ok(!hiddenValues.includes("Комментарий"));
+  assert.ok(!hiddenValues.includes(m.events[0].comment));
+  assert.ok(hiddenValues.includes("Файл"));
+});
+
 test("report option labels follow the report language", async () => {
   const m = model();
   const wb = await buildWorkbook([m], {
@@ -127,6 +154,32 @@ test("report units switch distances to metres in Excel", async () => {
   assert.ok(values.includes("Длина по данным прибора (n), м"));
   const ev = m.events.find((e) => e.distanceM > 1) ?? m.events[0];
   assert.ok(values.includes(String(+ev.distanceM.toFixed(3))));
+});
+
+test("a workbook that would exceed the Excel row limit is refused before building", async () => {
+  const m = model();
+  const events = m.events.length;
+  assert.ok(events >= 2, `в трассе ${events} событий`);
+  // Trace sheet: fixed header rows + events + totals overflow a small budget.
+  await assert.rejects(
+    buildWorkbook([m], { summary: false, lang: "ru", maxRows: events + 3 }),
+    (e) => /Слишком много строк для листа Excel/.test(e.message) && /\d/.test(e.message)
+  );
+  await assert.rejects(
+    buildWorkbook([m], { summary: false, lang: "en", maxRows: 3 }),
+    /Too many rows for one Excel sheet/
+  );
+  // The event summary sheet counts rows across every trace: 20 traces × events
+  // rows exceed the budget even though each trace sheet alone fits.
+  const many = Array.from({ length: 20 }, () => m);
+  await assert.rejects(
+    buildWorkbook(many, { summary: true, lang: "en", maxRows: events * 20 }),
+    /Too many rows for one Excel sheet/
+  );
+  // The limit is opt-in for the check; a normal workbook still builds.
+  const wb = await buildWorkbook([m], { summary: false, lang: "en" });
+  assert.ok(wb.worksheets[0].rowCount > events);
+  assert.ok(wb.worksheets[0].rowCount <= 1_048_576);
 });
 
 test("a valid logo is embedded into the trace sheet", async () => {

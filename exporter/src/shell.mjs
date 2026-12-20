@@ -55,16 +55,32 @@ export function runPowerShell(bodyLines, { timeout = 300000 } = {}) {
   });
 }
 
-// Start a detached GUI process without cmd.exe or shell expansion.
+// Start a detached GUI process without cmd.exe or shell expansion. The
+// promise rejects when the program cannot be started (ENOENT, EACCES, ...), so
+// the caller reports the failure instead of assuming the folder or browser
+// opened. Use `void ... .catch(...)` when no one waits for the result.
 export function spawnDetached(exe, args) {
-  try {
-    const child = spawn(exe, args, { windowsHide: true, detached: true, stdio: "ignore" });
-    child.on("error", () => {});
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawn(exe, args, { windowsHide: true, detached: true, stdio: "ignore" });
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    let settled = false;
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
+    child.once("spawn", () => {
+      if (settled) return;
+      settled = true;
+      child.unref();
+      resolve(true);
+    });
+  });
 }
 
 // Explorer cannot quote paths containing a comma, so reveal the folder instead.

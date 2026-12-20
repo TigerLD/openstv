@@ -10,7 +10,8 @@ import { toModel } from "../exporter/src/model.mjs";
 import { rewriteSor, updateSor } from "../exporter/src/writer.mjs";
 import { buildProtocol } from "../exporter/src/protocol.mjs";
 import { buildWorkbook } from "../exporter/src/excel.mjs";
-import { isModified, isSimulated, modificationLine, reportNotices, summaryNotRecalculated } from "../exporter/src/notices.mjs";
+import { isModified, isSimulated, instrumentSummaryAbsent, modificationLine, reportNotices, summaryNotRecalculated } from "../exporter/src/notices.mjs";
+import { eventsCsv } from "../exporter/src/csv.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const small = readFileSync(join(here, "fixtures", "small.sor"));
@@ -100,4 +101,44 @@ test("a crop marks the instrument summary as stale", () => {
   const model = toModel(parseSor(patched), "cropped.sor");
   assert.equal(summaryNotRecalculated(model), true);
   assert.match(buildProtocol([model], { kind: "rd-4" }), /сводка прибора не пересчитана/i);
+});
+
+function workbookValues(wb, index = 0) {
+  const values = [];
+  wb.worksheets[index].eachRow((row) => row.eachCell((cell) => values.push(cell.value)));
+  return values;
+}
+
+test("M-6: Excel says the instrument summary was not written", async () => {
+  const model = toModel(parseSor(small), "small.sor");
+  assert.equal(instrumentSummaryAbsent(model), true);
+
+  const ru = workbookValues(await buildWorkbook([model], { summary: false }));
+  assert.ok(ru.includes("сводка прибором не записана"), "RU Excel names the missing summary");
+  assert.ok(!ru.includes("приборная, без правок"), "the absent summary is not called instrument data");
+
+  const en = workbookValues(await buildWorkbook([model], { summary: false, lang: "en" }));
+  assert.ok(en.includes("instrument summary not written"), "EN Excel names the missing summary");
+  assert.ok(!en.includes("instrument, unedited"));
+  assert.doesNotMatch(en.join(" "), /[\u0400-\u04FF]/, "no Cyrillic in the EN report");
+});
+
+test("M-17: an English report translates the modification prefix", () => {
+  const patched = rewriteSor(small, {
+    mark: { version: "1.8.1", date: "2026-12-01T00:00:00.000Z", operations: "event-edit" },
+  });
+  const model = toModel(parseSor(patched), "edited.sor");
+
+  const modified = reportNotices(model, "en").find((n) => n.kind === "modified");
+  assert.ok(modified, "the modified notice is present");
+  assert.match(modified.text, /modified by OpenSTV 1\.8\.1/);
+  assert.doesNotMatch(modified.text, /[\u0400-\u04FF]/);
+
+  const html = buildProtocol([model], { kind: "rd-4", lang: "en" });
+  assert.match(html, /modified by OpenSTV/);
+  assert.doesNotMatch(html, /изменено OpenSTV/);
+
+  const csv = eventsCsv([model], "en");
+  assert.match(csv, /modified by OpenSTV/);
+  assert.doesNotMatch(csv, /изменено OpenSTV/);
 });

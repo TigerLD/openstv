@@ -279,7 +279,7 @@ const PAGE_RU = `<!doctype html>
     </div>
     <div class="resizer h" id="resizeEvents" title="Изменить высоту таблицы событий"></div>
     <div class="eventarea">
-      <div class="sidehead" style="display:flex;align-items:center;gap:10px">События<span class="hint" id="evSel"></span><span class="hint bad" id="vLimitNote" hidden></span><span style="flex:1"></span><button class="ghost slim" id="evDetect" title="Найти события по трассе и заменить таблицу">Автопоиск</button></div>
+      <div class="sidehead" style="display:flex;align-items:center;gap:10px">События<span class="hint" id="evSel"></span><span class="hint bad" id="vLimitNote" hidden></span><span style="flex:1"></span><button class="ghost slim" id="evDetect" title="Найти события по трассе и заменить таблицу" hidden>Автопоиск (эксперим.)</button></div>
       <div class="evtable">
         <table><thead><tr>
           <th>Тип</th><th class="r">№</th><th class="r" id="evDistHead">Дистанция, м</th>
@@ -537,6 +537,8 @@ const PAGE_RU = `<!doctype html>
       <label class="fl" for="setUnits" style="margin-top:8px">Единицы длины</label>
       <select id="setUnits"><option value="km">Километры</option><option value="m">Метры</option></select>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="setRecalcCrc"> дописывать CRC приборов, которые её не пишут</label>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" id="setExperimental"> экспериментальные функции (автопоиск событий)</label>
+      <div class="hint" id="setExperimentalHint" style="margin-top:4px" hidden>Автопоиск событий — экспериментальная функция: на реальных трассах возможны ложные события и неверный конец волокна. Найденную таблицу событий обязательно проверяет оператор; отчёт не выносит вердикт «годен» или «не годен».</div>
       <label class="chk" id="setKeepPrevRow" style="margin-top:6px"><input type="checkbox" id="setKeepPrev"> хранить предыдущую версию после обновления</label>
       <div class="hint" id="setKeepPrevHint" style="margin-top:4px">Если выключено, каталоги старых версий удаляются при следующем запуске.</div>
       <h3>Пороги событий</h3>
@@ -628,7 +630,11 @@ async function api(path, body) {
   var r = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-openstv-token": TOKEN }, body: JSON.stringify(body || {}) });
   var j = {};
   try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  if (!r.ok) {
+    var err = new Error(j.error || ("HTTP " + r.status));
+    err.code = j.code || "";
+    throw err;
+  }
   return j;
 }
 function p2(n) { return String(n).padStart(2, "0"); }
@@ -1656,7 +1662,11 @@ $("#evUpdate").addEventListener("click", function () { applyEvent("update"); });
 $("#evDelete").addEventListener("click", function () { applyEvent("delete"); });
 $("#evDetect").addEventListener("click", async function () {
   if (!view) return;
-  if (!confirm("Заменить таблицу событий результатом автопоиска?")) return;
+  if (!$("#setExperimental").checked) {
+    log("Автопоиск событий — экспериментальная функция: включите её в настройках", "warn");
+    return;
+  }
+  if (!confirm("Автопоиск — экспериментальная функция: возможны ложные события и неверный конец волокна. Заменить таблицу событий результатом автопоиска?")) return;
   busy(true);
   try {
     var j = await api("/api/event", {
@@ -1716,6 +1726,7 @@ function applyBiDir(j) {
     : "";
   log((j.pickedBy === "auto" ? "Обратная подобрана: " : "Двунаправленный режим: ") +
     j.front.name + " ↔ " + j.back.name + why, "ok");
+  (j.warnings || []).slice(0, 20).forEach(function (w) { log(w.warning + ": " + w.file, "warn"); });
 }
 
 $("#vBiDir").addEventListener("click", async function () {
@@ -1959,20 +1970,41 @@ async function scan() {
   if (!useFiles && !dir) { log("Выберите папку или файлы", "err"); return; }
   busy(true);
   log(useFiles ? "Читаю выбранные файлы: " + pickedFiles.length + " …" : "Сканирую " + dir + " …");
+  var rootConfirmed = false;
   try {
     var request = useFiles
-      ? function (offset, limit) { return api("/api/scan", { files: pickedFiles, offset: offset, limit: limit }); }
-      : function (offset, limit) { return api("/api/scan", { dir: dir, recursive: $("#rec").checked, offset: offset, limit: limit }); };
+      ? function (offset, limit) { return api("/api/scan", { files: pickedFiles, offset: offset, limit: limit, confirmRoot: rootConfirmed }); }
+      : function (offset, limit) { return api("/api/scan", { dir: dir, recursive: $("#rec").checked, offset: offset, limit: limit, confirmRoot: rootConfirmed }); };
     var acc = null;
     var offset = 0;
     var truncated = false;
     for (;;) {
-      var j = await request(offset, SCAN_PAGE);
+      var j;
+      try {
+        j = await request(offset, SCAN_PAGE);
+      } catch (e) {
+        // The server refuses to scan a whole disk (or a file in a drive root)
+        // without an explicit confirmation. Ask the operator and retry once
+        // with confirmRoot: true; no other error is swallowed here.
+        if (e && e.code === "confirmRoot" && !rootConfirmed) {
+          if (!confirm("Сканирование всего диска (или файла в его корне) может занять много времени и открыть доступ ко всем файлам диска. Продолжить?")) {
+            log("Сканирование отменено", "warn");
+            return;
+          }
+          rootConfirmed = true;
+          offset = 0;
+          acc = null;
+          truncated = false;
+          continue;
+        }
+        throw e;
+      }
       if (!acc) {
-        acc = { rows: [], errors: [], events: 0, source: j.source, suggest: j.suggest, foundTotal: j.foundTotal };
+        acc = { rows: [], errors: [], warnings: [], events: 0, source: j.source, suggest: j.suggest, foundTotal: j.foundTotal };
       }
       acc.rows = acc.rows.concat(j.rows);
       acc.errors = acc.errors.concat(j.errors);
+      acc.warnings = acc.warnings.concat(j.warnings || []);
       acc.events += j.events;
       if (j.nextOffset == null) break;
       if (acc.rows.length >= MAX_SCAN) { truncated = true; break; }
@@ -1980,6 +2012,8 @@ async function scan() {
     }
     acc.total = acc.rows.length;
     applyScan(acc);
+    (acc.warnings || []).slice(0, 20).forEach(function (w) { log(w.warning + ": " + w.file, "warn"); });
+    if ((acc.warnings || []).length > 20) log("…ещё " + (acc.warnings.length - 20) + " предупреждений", "warn");
     if (truncated) {
       log("Показаны первые " + acc.rows.length + " из " + acc.foundTotal + " — уточните папку", "warn");
     }
@@ -2399,7 +2433,14 @@ var COMMANDS = {
   addEvent: function () { if (view) { openDlg("dlgProps"); $("#evAdd").click(); } },
   saveEvent: function () { if (view) { openDlg("dlgProps"); $("#evUpdate").click(); } },
   delEvent: function () { if (view) { openDlg("dlgProps"); $("#evDelete").click(); } },
-  autodetect: function () { if (view) $("#evDetect").click(); },
+  autodetect: function () {
+    if (!view) return;
+    if (!$("#setExperimental").checked || $("#evDetect").hidden) {
+      log("Автопоиск событий — экспериментальная функция: включите её в настройках", "warn");
+      return;
+    }
+    $("#evDetect").click();
+  },
   props: function () { if (view) openDlg("dlgProps"); },
   xlsx: function () { doExport("xlsx"); },
   csv: function () { doExport("csv"); },
@@ -2440,6 +2481,17 @@ $("#tbSettings").addEventListener("click", function () { openDlg("dlgSettings");
 $("#tbProps").addEventListener("click", function () { if (view) openDlg("dlgProps"); });
 $("#tbReports").addEventListener("click", function () { openDlg("dlgReports"); });
 
+function applyExperimental() {
+  var on = !$("#setExperimental") || $("#setExperimental").checked;
+  var btn = $("#evDetect");
+  if (btn) btn.hidden = !on;
+  var hint = $("#setExperimentalHint");
+  if (hint) hint.hidden = !on;
+}
+$("#setExperimental").addEventListener("change", function () {
+  applyExperimental();
+  saveSettings();
+});
 function applyRatio() {
   var wide = $("#setRatio").checked;
   panelSizes.events = wide ? 120 : 184;
@@ -2884,7 +2936,7 @@ function collectSettings() {
     var el = $("#" + id);
     if (el) s[id] = el.value;
   });
-  ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setNavigator", "setRecalcCrc", "lsa",
+  ["rec", "setFiles", "setLsa", "setRatio", "setGrid", "setEventMarks", "setNavigator", "setRecalcCrc", "setExperimental", "lsa",
     "xlsxCharts", "setEventLimits", "repFileName", "repWorkInfo", "repStartEnd", "repOperator", "repComment",
     "repThresholds", "repCursors", "repLocalTime"].forEach(function (id) {
     var el = $("#" + id);
@@ -2928,6 +2980,7 @@ function applySettings(s) {
   });
   if (s.setFiles === false) $("#work").classList.add("nofiles");
   $("#setRatio").checked = !!s.setRatio;
+  applyExperimental();
   applyRatio();
   $("#lsa").checked = !!s.lsa;
   $("#setLsa").checked = $("#lsa").checked;
@@ -3041,7 +3094,6 @@ loadLauncherSetting();
 // PAGE_RU; the replacement below is word-boundary aware, so a short key (such
 // as "Файл") can never eat the stem of a longer word ("Файлов").
 const PAGE_EN = [
-  ['<html lang="ru">', '<html lang="en">'],
   ["Реестры OTDR и кабелей…", "OTDR and cable registries…"],
   ["Реестры OTDR и кабелей", "OTDR and cable registries"],
   ["Реестр OTDR", "OTDR registry"],
@@ -3270,6 +3322,21 @@ const PAGE_EN = [
   ["сетка графика", "chart grid"],
   ["номера событий на графике", "event numbers on the chart"],
   ["дописывать CRC приборов, которые её не пишут", "fill in a CRC for instruments that never write one"],
+  ["экспериментальные функции (автопоиск событий)", "experimental features (event auto-detection)"],
+  [
+    "Автопоиск событий — экспериментальная функция: на реальных трассах возможны ложные события и неверный конец волокна. Найденную таблицу событий обязательно проверяет оператор; отчёт не выносит вердикт «годен» или «не годен».",
+    "Event auto-detection is an experimental feature: real traces may produce false events and a wrong fibre end. The operator must verify the detected event table; the report never gives a pass or fail verdict.",
+  ],
+  ["Автопоиск (эксперим.)", "Auto-detect (experimental)"],
+  ["Найти события по трассе и заменить таблицу", "Find events on the trace and replace the table"],
+  [
+    "Автопоиск — экспериментальная функция: возможны ложные события и неверный конец волокна. Заменить таблицу событий результатом автопоиска?",
+    "Auto-detection is an experimental feature: false events and a wrong fibre end are possible. Replace the event table with the detected one?",
+  ],
+  [
+    "Автопоиск событий — экспериментальная функция: включите её в настройках",
+    "Event auto-detection is an experimental feature: enable it in the settings",
+  ],
   ["0; 0.3; -50; разъём&#10;1.5; 0.25; -60; муфта", "0; 0.3; -50; connector&#10;1.5; 0.25; -60; splice"],
   ["Отпустите файлы или папку с трассами", "Drop files or a folder with traces"],
   ["выбрано событие №", "event No. "],
@@ -3297,6 +3364,11 @@ const PAGE_EN = [
   ["Читаю выбранные файлы: ", "Reading selected files: "],
   ["Сканирую ", "Scanning "],
   ["Выберите папку или файлы", "Choose a folder or files"],
+  [
+    "Сканирование всего диска (или файла в его корне) может занять много времени и открыть доступ ко всем файлам диска. Продолжить?",
+    "Scanning a whole disk (or a file in its root) may take a long time and grants access to every file on the disk. Continue?",
+  ],
+  ["Сканирование отменено", "Scan cancelled"],
   ["Экспорт отменён", "Export cancelled"],
   ["Экспорт: ", "Exporting: "],
   ["Готово: ", "Done: "],
@@ -3438,8 +3510,7 @@ const PAGE_EN = [
   ["Метры", "Metres"],
   ["м", "m"],
   ["км", "km"],
-  [">км</text>", ">km</text>"],
-  [">дБ</text>", ">dB</text>"],
+  ["дБ", "dB"],
   [
     "OpenSTV __VERSION__\\nПросмотр, редактирование и пакетная обработка OTDR-трасс (SOR/Bellcore).\\n\\nФайлы SOR читаются напрямую.",
     "OpenSTV __VERSION__\\nViewing, editing and batch processing of OTDR traces (SOR/Bellcore).\\n\\nThe SOR format is read natively.",
@@ -3454,13 +3525,241 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function translatePage(html, pairs) {
-  let out = html;
-  // Longest phrase first: "Открыть файлы…" must win over "Открыть".
-  const ordered = pairs.slice().sort((a, b) => b[0].length - a[0].length);
-  for (const [ru, en] of ordered) {
-    const re = new RegExp(`(?<![\\p{L}])${escapeRegExp(ru)}(?![\\p{L}])`, "gu");
-    out = out.replace(re, en);
+// Longest phrase first: "Открыть файлы…" must win over "Открыть". Whole-word
+// boundaries keep a short phrase ("м") from eating the stem of a longer word.
+function compilePairs(pairs) {
+  return pairs
+    .slice()
+    .sort((a, b) => b[0].length - a[0].length)
+    .map(([ru, en]) => [new RegExp(`(?<![\\p{L}])${escapeRegExp(ru)}(?![\\p{L}])`, "gu"), en]);
+}
+
+function translateText(text, compiled) {
+  let out = text;
+  for (const [re, en] of compiled) out = out.replace(re, en);
+  return out;
+}
+
+// Only attributes whose value is shown to the user are translated; ids, names,
+// values of data-* attributes and the markup itself are never touched.
+const PAGE_TEXT_ATTRIBUTES = "title|placeholder|aria-label|alt|value";
+const PAGE_ATTRIBUTE_RE = new RegExp(
+  `(\\s(?:${PAGE_TEXT_ATTRIBUTES})\\s*=\\s*)(?:"([^"]*)"|'([^']*)')`,
+  "gi"
+);
+
+function translateTag(tag, compiled) {
+  let out = tag.replace(PAGE_ATTRIBUTE_RE, (match, prefix, doubleQuoted, singleQuoted) => {
+    const value = doubleQuoted ?? singleQuoted;
+    const quote = doubleQuoted === undefined ? "'" : '"';
+    return prefix + quote + translateText(value, compiled) + quote;
+  });
+  // The document language is structural, not a phrase for the dictionary.
+  if (/^<html[\s>]/i.test(out)) out = out.replace(/(\slang\s*=\s*)(["'])ru\2/i, "$1$2en$2");
+  return out;
+}
+
+// The client script is code: translate the contents of string literals only.
+// Comments, identifiers and regular expressions must stay byte-for-byte intact,
+// otherwise a phrase in a comment (or a Russian word inside a regex) would be
+// rewritten into the running program.
+const REGEX_BEFORE_PUNCTUATION = new Set(["", "(", "[", "{", ",", ";", ":", "=", "!", "?", "&", "|", "+", "-", "*", "%", "^", "~", "<", ">"]);
+const REGEX_BEFORE_WORDS = new Set([
+  "return", "typeof", "case", "in", "of", "instanceof", "delete", "void",
+  "new", "throw", "else", "do", "yield", "await",
+]);
+
+function findTagEnd(html, from) {
+  let quote = null;
+  for (let i = from; i < html.length; i += 1) {
+    const ch = html[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ">") {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function translateTemplateChunk(raw, compiled) {
+  // A template literal without substitutions is an ordinary piece of text.
+  // With ${...}, the expression is code and stays as written.
+  let out = "";
+  let i = 0;
+  while (i < raw.length) {
+    const open = raw.indexOf("${", i);
+    if (open === -1) {
+      out += translateText(raw.slice(i), compiled);
+      break;
+    }
+    out += translateText(raw.slice(i, open), compiled);
+    let depth = 1;
+    let j = open + 2;
+    while (j < raw.length && depth > 0) {
+      const ch = raw[j];
+      if (ch === "\\") {
+        j += 2;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        const quote = ch;
+        j += 1;
+        while (j < raw.length && raw[j] !== quote) j += raw[j] === "\\" ? 2 : 1;
+        j += 1;
+        continue;
+      }
+      if (ch === "{") depth += 1;
+      else if (ch === "}") depth -= 1;
+      j += 1;
+    }
+    out += raw.slice(open, j);
+    i = j;
+  }
+  return out;
+}
+
+function translateScript(script, compiled) {
+  let out = "";
+  let i = 0;
+  let previous = "";
+  const readString = (quote) => {
+    let j = i + 1;
+    while (j < script.length && script[j] !== quote) {
+      if (script[j] === "\\") j += 1;
+      j += 1;
+    }
+    return j;
+  };
+  const readRegex = () => {
+    let j = i + 1;
+    let inClass = false;
+    while (j < script.length) {
+      const ch = script[j];
+      if (ch === "\\") {
+        j += 2;
+        continue;
+      }
+      if (ch === "[") inClass = true;
+      else if (ch === "]") inClass = false;
+      else if (ch === "/" && !inClass) break;
+      else if (ch === "\n") break;
+      j += 1;
+    }
+    j += 1;
+    while (j < script.length && /[a-z]/i.test(script[j])) j += 1;
+    return j;
+  };
+  while (i < script.length) {
+    const ch = script[i];
+    if (ch === "/" && script[i + 1] === "/") {
+      let j = script.indexOf("\n", i);
+      if (j === -1) j = script.length;
+      out += script.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (ch === "/" && script[i + 1] === "*") {
+      let j = script.indexOf("*/", i + 2);
+      j = j === -1 ? script.length : j + 2;
+      out += script.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const end = readString(ch);
+      out += ch + translateText(script.slice(i + 1, end), compiled) + ch;
+      i = end + 1;
+      previous = "literal";
+      continue;
+    }
+    if (ch === "`") {
+      let j = i + 1;
+      while (j < script.length && script[j] !== "`") {
+        if (script[j] === "\\") j += 1;
+        j += 1;
+      }
+      out += "`" + translateTemplateChunk(script.slice(i + 1, j), compiled) + "`";
+      i = j + 1;
+      previous = "literal";
+      continue;
+    }
+    if (ch === "/" && (REGEX_BEFORE_PUNCTUATION.has(previous) || REGEX_BEFORE_WORDS.has(previous))) {
+      const end = readRegex();
+      out += script.slice(i, end);
+      i = end;
+      previous = "regex";
+      continue;
+    }
+    if (/[A-Za-z0-9_$]/.test(ch)) {
+      let j = i + 1;
+      while (j < script.length && /[A-Za-z0-9_$]/.test(script[j])) j += 1;
+      const word = script.slice(i, j);
+      out += word;
+      i = j;
+      previous = word;
+      continue;
+    }
+    if (!/\s/.test(ch)) previous = ch;
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+// English is a translation of the Russian template, not a word replacement
+// over the whole HTML file: markup text, shown attributes and script string
+// literals are translated in their own segments, while comments, tags, CSS,
+// attribute names and code keep their exact shape.
+export function translatePage(html, pairs) {
+  const compiled = compilePairs(pairs);
+  let out = "";
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1) {
+      out += translateText(html.slice(i), compiled);
+      break;
+    }
+    if (lt > i) out += translateText(html.slice(i, lt), compiled);
+    if (html.startsWith("<!--", lt)) {
+      const end = html.indexOf("-->", lt + 4);
+      const stop = end === -1 ? html.length : end + 3;
+      out += html.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+    const tagEnd = findTagEnd(html, lt + 1);
+    if (tagEnd === -1) {
+      out += html.slice(lt);
+      break;
+    }
+    const open = html.slice(lt, tagEnd + 1);
+    const nameMatch = /^<([A-Za-z][A-Za-z0-9:-]*)/.exec(open);
+    if (!nameMatch) {
+      // <!doctype ...> and similar declarations carry no interface text.
+      out += open;
+      i = tagEnd + 1;
+      continue;
+    }
+    const name = nameMatch[1].toLowerCase();
+    if (name === "script" || name === "style") {
+      const closeRe = new RegExp(`</${name}\\s*>`, "ig");
+      closeRe.lastIndex = tagEnd + 1;
+      const close = closeRe.exec(html);
+      const rawEnd = close ? close.index : html.length;
+      const stop = close ? closeRe.lastIndex : html.length;
+      const raw = html.slice(tagEnd + 1, rawEnd);
+      out += translateTag(open, compiled);
+      out += name === "script" ? translateScript(raw, compiled) : raw;
+      out += html.slice(rawEnd, stop);
+      i = stop;
+      continue;
+    }
+    out += translateTag(open, compiled);
+    i = tagEnd + 1;
   }
   return out;
 }

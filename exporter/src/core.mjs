@@ -8,10 +8,11 @@ import { writeWorkbook } from "./excel.mjs";
 import { writeEventsCsv } from "./csv.mjs";
 import { refuseSymlink } from "./paths.mjs";
 import { updateSor, readMetadata, readTraceEvents, rewriteSor } from "./writer.mjs";
-import { detectEvents, toSorEvents } from "./autodetect.mjs";
+import { detectTrace, detectionSummary, normalizeDetectionOptions, toSorEvents } from "./autodetect.mjs";
 import { refreshSummary } from "./events.mjs";
 import { translator } from "./i18n.mjs";
 import { checksumRecalculatedText } from "./format.mjs";
+import { VERSION } from "./version.mjs";
 
 export const SOR_EXT = new Set([".sor", ".msor", ".csor", ".trc"]);
 
@@ -394,14 +395,16 @@ export function detectFiles(files, opts) {
       }
       if (!evs) throw new Error(t("core.autodetectNoEvents"));
 
-      const detected = detectEvents(toModel(sor, basename(file)), options);
-      if (detected.length === 0) throw new Error(t("core.autodetectEmpty"));
+      const normalized = normalizeDetectionOptions(options);
+      const detected = detectTrace(toModel(sor, basename(file)), normalized);
+      if (detected.events.length === 0) throw new Error(t("core.autodetectEmpty"));
 
       const metersPerRaw = (1e-4 * SOL_KM_PER_US) / sor.fxd.indexOfRefraction * 1000;
       const toRaw = (m) => Math.max(0, Math.round(Number(m) / metersPerRaw));
       const toDb1000 = (v) => Math.round(Number(v) * 1000);
       const rangeRaw = Math.max(1, Math.round(sor.fxd.rangeM / metersPerRaw));
-      const events = toSorEvents(detected, { toRaw, toDb1000, rangeRaw });
+      const events = toSorEvents(detected, { toRaw, toDb1000, rangeRaw, maxEvents: normalized.maxEvents });
+      for (const warning of events.warnings ?? []) warnings.push({ file, warning });
       const { summary } = refreshSummary(evs.summary, events);
 
       const stem = basename(file, extname(file)).replace(/_(edit|edit2|crop|smooth|events|visual)$/i, "");
@@ -421,7 +424,12 @@ export function detectFiles(files, opts) {
           events: { events, summary },
           mark: mark
             ? { ...mark, date: mark.date ?? new Date().toISOString() }
-            : { version: "", date: new Date().toISOString(), operations: "event-edit" },
+            : {
+                version: VERSION,
+                date: new Date().toISOString(),
+                operations: "detect",
+                params: detectionSummary(normalized),
+              },
         });
         if (out.crcRecalculated) {
           warnings.push({ file, warning: checksumRecalculatedText(out.crcSource, t) });

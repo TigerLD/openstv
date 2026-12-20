@@ -29,6 +29,21 @@ function i32(v) {
   return b;
 }
 
+// SOR fields have fixed widths. A value outside the range used to reach the
+// Buffer writer, where Node threw a bare RangeError ("Received 46902") that the
+// caller could not relate to a field. Validate first and name the field.
+function checkInt(field, value, min, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < min || n > max) {
+    throw new SorError(`поле ${field} = ${value} вне диапазона ${min}..${max}`);
+  }
+  return n;
+}
+const asI16 = (field, value) => checkInt(field, value, -32768, 32767);
+const asU16 = (field, value) => checkInt(field, value, 0, 65535);
+const asI32 = (field, value) => checkInt(field, value, -2147483648, 2147483647);
+const asU32 = (field, value) => checkInt(field, value, 0, 4294967295);
+
 // Split a v2 file into ordered blocks; the parser uses the same table reader.
 function readBlocks(buf) {
   if (buf.length < 4 || buf.toString("latin1", 0, 4) !== "Map\0") {
@@ -168,9 +183,16 @@ function readSupFields(data) {
   return { fields, tail: data.subarray(p) };
 }
 
-export function markLine({ version, date, operations } = {}) {
+export function markLine({ version, date, operations, params, autodetect } = {}) {
   const stamp = date ? String(date) : new Date().toISOString();
   const ops = Array.isArray(operations) ? operations.filter(Boolean).join("+") : String(operations ?? "").trim();
+  if (autodetect === true || ops === "detect") {
+    // The automatic event table is a separate remark, not an edit: the
+    // instrument data is untouched, only the event table was replaced by the
+    // detector's estimate. The settings let a reviewer reproduce it.
+    const suffix = params ? `, ${String(params).replace(/[;\r\n]+/g, " ").trim()}` : "";
+    return `автопоиск OpenSTV ${version ?? ""}, op=detect${suffix}`;
+  }
   // The operation is stored as a stable code (metadata, measure, event-edit,
   // ...) and translated when the notice is shown; Russian text in older files
   // is still recognised by notices.mjs.
@@ -187,6 +209,7 @@ function operationCodes(segment) {
   if (m) return new Set(m[1].toLowerCase().split("+").filter(Boolean));
   // Legacy Russian operation names written by versions before the code field.
   const codes = new Set();
+  if (/автопоиск/i.test(segment)) codes.add("detect");
   if (/правка событий|правка потерь/i.test(segment)) codes.add("event-edit");
   if (/обрезка/i.test(segment)) codes.add("crop");
   if (/шумоподавление/i.test(segment)) codes.add("denoise");
@@ -218,7 +241,7 @@ function patchSup(data, mark) {
   // notes written by the instrument or the user are preserved.
   const markIndexes = [];
   kept.forEach((part, i) => {
-    if (/изменено OpenSTV/i.test(part)) markIndexes.push(i);
+    if (/изменено OpenSTV|автопоиск OpenSTV/i.test(part)) markIndexes.push(i);
   });
   while (markIndexes.length > MAX_MARK_LINES) {
     kept.splice(markIndexes.shift(), 1);
@@ -355,6 +378,16 @@ const BODY_NAME = (buf) => {
   return { name: buf.toString("latin1", 0, p), dataStart: p + 1 };
 };
 
+// An empty Cksum body is legal in vendor files: the block is declared with
+// size 0 and only the Map carries the name. Rebuilding must produce the
+// canonical "Cksum\0" body, otherwise the new size (name + CRC) disagrees with
+// an absent body and the table reader rejects the result.
+function normalizeCksumBody(body) {
+  if (body.length === 0) return Buffer.from("Cksum\0", "latin1");
+  const { dataStart } = BODY_NAME(body);
+  return body.subarray(0, dataStart);
+}
+
 /**
  * Apply metadata edits and return a rebuilt SOR v2 buffer.
  * @param {Buffer} buf original file
@@ -406,8 +439,7 @@ function updateSorUnsafe(buf, edits = {}) {
   cksumIndex(blocks);
   for (let i = 0; i < blocks.length; i++) {
     if (blocks[i].name === "Cksum") {
-      const { dataStart } = BODY_NAME(blocks[i].body);
-      blocks[i] = { ...blocks[i], body: blocks[i].body.subarray(0, dataStart) };
+      blocks[i] = { ...blocks[i], body: normalizeCksumBody(blocks[i].body) };
     }
   }
 
@@ -447,25 +479,32 @@ export function readTraceData(buf) {
     throw new SorError(`DataPts: ${numTraces} набора точек; запись поддерживает только один`);
   }
   if (n === 0 || n > MAX_POINTS) throw new SorError(`DataPts: некорректное число точек (${n})`);
-  if (n2 !== n) throw new SorError(`DataPts: n=${n} не совпадает с n2=${n2}`);
+  // The second point-count field is a declared copy of the first. Some files
+  // disagree; the parser keeps the trace readable with a warning, and so does
+  // this reader. A rewrite writes both fields equal again (see buildTraceData).
   if (12 + n * 2 > data.length) throw new SorError("DataPts: массив точек выходит за пределы блока");
   const raw = new Uint16Array(n);
   for (let i = 0; i < n; i++) raw[i] = data.readUInt16LE(12 + i * 2);
   const countsPerDb = scaleRaw > 0 ? scaleRaw : 1000;
-  return { n, numTraces, n2, scaleRaw, countsPerDb, raw, format: 2 };
+  return { n, numTraces, n2, n2Mismatch: n2 !== n, scaleRaw, countsPerDb, raw, format: 2 };
 }
 
-function buildTraceData({ n, numTraces, n2, scaleRaw, raw }) {
+function buildTraceData({ n, numTraces, scaleRaw, raw }) {
   if (!raw || n !== raw.length) throw new SorError("DataPts: n не совпадает с длиной массива");
-  if (numTraces !== 1) throw new SorError("DataPts: запись нескольких наборов не поддерживается");
-  if (n2 !== n) throw new SorError("DataPts: n2 должен совпадать с n");
+  const points = asU32("DataPts.n", n);
+  const count = asI16("DataPts.numTraces", numTraces);
+  if (count !== 1) throw new SorError("DataPts: запись нескольких наборов не поддерживается");
+  // Both point-count fields are written as the current sample count. A source
+  // file whose n2 disagreed with n is healed by rewriting it.
+  const second = asU32("DataPts.n2", points);
+  const scale = asU16("DataPts.scaleRaw", scaleRaw);
   const head = Buffer.alloc(12);
-  head.writeUInt32LE(n, 0);
-  head.writeInt16LE(numTraces, 4);
-  head.writeUInt32LE(n2, 6);
-  head.writeUInt16LE(scaleRaw, 10);
-  const pts = Buffer.alloc(n * 2);
-  for (let i = 0; i < n; i++) pts.writeUInt16LE(raw[i] & 0xffff, i * 2);
+  head.writeUInt32LE(points, 0);
+  head.writeInt16LE(count, 4);
+  head.writeUInt32LE(second, 6);
+  head.writeUInt16LE(scale, 10);
+  const pts = Buffer.alloc(points * 2);
+  for (let i = 0; i < points; i++) pts.writeUInt16LE(checkInt(`DataPts.sample[${i}]`, raw[i], 0, 65535), i * 2);
   return Buffer.concat([head, pts]);
 }
 
@@ -528,27 +567,29 @@ function buildTraceEvents({ events, summary }, format) {
   if (!Array.isArray(events)) throw new SorError("KeyEvents: список событий не задан");
   if (events.length > 0xffff) throw new SorError("KeyEvents: слишком много событий");
   const parts = [u16(events.length)];
-  for (const ev of events) {
-    parts.push(u16(ev.number));
-    parts.push(u32(ev.distanceRaw));
-    parts.push(i16(ev.slopeDbPerKm));
-    parts.push(i16(ev.spliceLossDb));
-    parts.push(i32(ev.reflectionLossDb));
+  events.forEach((ev, index) => {
+    const at = `KeyEvents: событие ${index + 1}`;
+    const distance = asU32(`${at}.distanceRaw`, ev.distanceRaw);
+    parts.push(u16(asU16(`${at}.number`, ev.number ?? index + 1)));
+    parts.push(u32(distance));
+    parts.push(i16(asI16(`${at}.slopeDbPerKm`, ev.slopeDbPerKm)));
+    parts.push(i16(asI16(`${at}.spliceLossDb`, ev.spliceLossDb)));
+    parts.push(i32(asI32(`${at}.reflectionLossDb`, ev.reflectionLossDb)));
     parts.push(Buffer.from(String(ev.typeRaw ?? "").padEnd(8, "\0").slice(0, 8), "latin1"));
     if (format === 2) {
       for (const key of ["endOfPreviousRaw", "startOfCurrentRaw", "endOfCurrentRaw", "startOfNextRaw", "peakRaw"]) {
-        parts.push(u32(ev[key] ?? ev.distanceRaw));
+        parts.push(u32(asU32(`${at}.${key}`, ev[key] ?? distance)));
       }
     }
     parts.push(cstr(ev.comment ?? ""));
-  }
+  });
   if (summary) {
-    parts.push(i32(summary.totalLossDb ?? 0));
-    parts.push(i32(summary.lossStartRaw ?? 0));
-    parts.push(u32(summary.lossEndRaw ?? 0));
-    parts.push(u16(summary.orlDb ?? 0));
-    parts.push(i32(summary.orlStartRaw ?? 0));
-    parts.push(u32(summary.orlFinishRaw ?? 0));
+    parts.push(i32(asI32("KeyEvents.summary.totalLossDb", summary.totalLossDb ?? 0)));
+    parts.push(i32(asI32("KeyEvents.summary.lossStartRaw", summary.lossStartRaw ?? 0)));
+    parts.push(u32(asU32("KeyEvents.summary.lossEndRaw", summary.lossEndRaw ?? 0)));
+    parts.push(u16(asU16("KeyEvents.summary.orlDb", summary.orlDb ?? 0)));
+    parts.push(i32(asI32("KeyEvents.summary.orlStartRaw", summary.orlStartRaw ?? 0)));
+    parts.push(u32(asU32("KeyEvents.summary.orlFinishRaw", summary.orlFinishRaw ?? 0)));
   }
   return Buffer.concat(parts);
 }
@@ -623,8 +664,7 @@ function rewriteSorUnsafe(buf, patch = {}) {
   cksumIndex(blocks);
   for (let i = 0; i < blocks.length; i++) {
     if (blocks[i].name === "Cksum") {
-      const { dataStart } = BODY_NAME(blocks[i].body);
-      blocks[i] = { ...blocks[i], body: blocks[i].body.subarray(0, dataStart) };
+      blocks[i] = { ...blocks[i], body: normalizeCksumBody(blocks[i].body) };
     }
   }
 

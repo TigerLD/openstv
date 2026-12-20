@@ -21,7 +21,7 @@ export const DEFAULT_REPORT_OPTIONS = Object.freeze({
   logo: "",
 });
 
-const LOGO_RE = /^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=]+)$/;
+const LOGO_RE = /^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=]+)$/i;
 const MAX_LOGO_CHARS = 4 * 1024 * 1024;
 const MAX_TEXT = 2000;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

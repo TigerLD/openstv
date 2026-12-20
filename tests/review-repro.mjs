@@ -341,12 +341,8 @@ test("P2: a generated trace ends with a reflective far-end event", () => {
   assert.ok(Math.abs(model.fiberLengthM - 1000) < 0.01);
 });
 
-test("P2: the NSIS launcher compares the whole --cli argument", () => {
-  const nsi = readFileSync(join(repo, "desktop", "launcher", "openstv.nsi"), "utf8");
-  assert.match(nsi, /StrCmp \$Params "--cli"/);
-  assert.match(nsi, /StrCmp \$R0 "--cli "/);
-  assert.doesNotMatch(nsi, /StrCpy \$R0 \$Params 5/);
-});
+// The launcher's argument handling (--cli, the cli alias and metacharacters)
+// is exercised on the real NSIS binary in tests/launcher.test.mjs.
 
 test("P2: an oversized request body answers 413 instead of 500", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "openstv-review-body-"));

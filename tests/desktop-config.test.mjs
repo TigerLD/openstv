@@ -30,9 +30,11 @@ test("the desktop release ships the command line inside the same executable", ()
   assert.ok(pkg.build.files.includes("app/cli.cjs"));
 
   const main = readFileSync(join(root, "desktop", "src", "main.mjs"), "utf8");
-  assert.match(main, /--cli/);
+  assert.match(main, /cliInvocation/);
   assert.match(main, /ELECTRON_RUN_AS_NODE/);
-  assert.match(main, /join\(__dirname, "cli\.cjs"\)/);
+  assert.match(main, /join\(here, "cli\.cjs"\)/);
+  // No __dirname in ESM sources: esbuild rebinds it to the bundle directory.
+  assert.doesNotMatch(main, /__dirname/);
 
   const build = readFileSync(join(root, "desktop", "build.mjs"), "utf8");
   assert.match(build, /exporter", "cli\.mjs"/);

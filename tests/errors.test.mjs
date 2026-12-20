@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -87,6 +88,37 @@ test("a Map table that runs past its declared size is rejected", () => {
     () => parseSor(buf),
     (e) => e instanceof SorError && /таблица блоков/.test(e.message)
   );
+});
+
+test("M-13: the CLI warns about an unreadable folder and still inspects the trace", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "openstv-cli-warn-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "locked"));
+  mkdirSync(join(dir, "ok"));
+  copyFileSync(fixture, join(dir, "ok", "trace.sor"));
+  const preload = join(dir, "preload.mjs");
+  writeFileSync(preload, `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const orig = fs.readdirSync;
+    fs.readdirSync = function (p, ...args) {
+      if (String(p).includes("locked")) {
+        const error = new Error("access denied");
+        error.code = "EACCES";
+        throw error;
+      }
+      return orig.call(this, p, ...args);
+    };
+    syncBuiltinESMExports();
+  `);
+  const cli = join(here, "..", "exporter", "cli.mjs");
+  const r = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, cli, "inspect", dir], {
+    encoding: "utf8",
+    timeout: 30000,
+  });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  assert.match(r.stdout, /trace\.sor/);
+  assert.match(r.stderr, /\[warn\].*locked.*папка недоступна \(EACCES\)/);
 });
 
 test("3000 corrupted files parse inside a 64 MB heap without hanging", () => {

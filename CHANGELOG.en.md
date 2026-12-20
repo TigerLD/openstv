@@ -6,6 +6,97 @@ Newest versions come first. Build files and full release notes are in
 [Releases](https://github.com/TigerLD/openstv/releases). What the current
 version can do is described in [README.en.md](README.en.md).
 
+## 1.8.1
+
+### Event auto-detection
+
+- The detector no longer mistakes noise spikes for events: the signal is the
+  longest continuous run above the noise floor, and peaks and steps are looked
+  for only inside it, dropping the tail after the far end. On real fixtures,
+  instead of 73–86 false events it finds a handful of events, and writing no
+  longer goes out of the SOR field ranges.
+- The far end is placed only at a sustained drop into the noise. When the
+  record ends while the signal is still present, no end is created and a
+  warning "end of record, not the fibre end" is reported (`truncated: true`).
+- The reflection estimate is stored in `reflectionHeightDb`, the peak height
+  over the wide trend (`base[i] − trend[i]`). It is not the instrument's ORL:
+  the height depends on the pulse and the receiver and saturates on strong
+  peaks, so detected reflections keep `reflectionLossDb` empty (`null`) and it
+  is never compared with instrument thresholds. The only exception is the
+  far-end marker: `reflectionLossDb = −45` dB with `reflectionPlaceholder =
+  true`.
+- Slope estimates outside the physical range (> 10 dB/km) are dropped with a
+  warning. SOR fields are validated before writing (`SorError` with the field
+  name and range); `/api/event` answers 400 with a clear message instead of a
+  `RangeError`.
+- Detection is now linear: 200k points in under 2 s, 1M in under 10 s (was
+  14.4 s for 200k).
+- The result is marked in `SupParams.other`: "autodetect OpenSTV <version>,
+  op=detect, <parameters>". The protocol, Excel and CSV carry the block "Events
+  were found automatically and require an operator's review", and the verdict
+  is always "needs review".
+- The feature is experimental: it stays hidden until "Experimental features"
+  is enabled in settings, and turning it on shows a warning. Honest metrics on
+  39 real files (38 with events): 8% recall (19 of 242 instrument events), 13%
+  precision (19 of 150 detected), median loss error on matched events 0.505 dB;
+  the far end matched the instrument on none of the 33 comparable files (median
+  offset 422 m). Through the API, 31 of 39 files were written successfully.
+  Until the quality improves, the result must not be used for acceptance
+  without an operator's review.
+
+### Reports and SOR
+
+- Excel: the span column is now "Span loss per km" (it includes splice losses),
+  and a note was added to the header.
+- Excel: when there is no instrument summary, it prints "no summary written by
+  the instrument" instead of "instrument, unedited".
+- EN reports: the "modified by OpenSTV" prefix is translated; the EN mark no
+  longer contains Cyrillic.
+- `report.comment=false` hides comments on the "Events" sheet as well.
+- An empty Cksum block (`size 0`) is read and rebuilt instead of failing with
+  "Cksum block is shorter than its name".
+- Numbers: `-0.000` prints as `0.000`, zero end-event loss is not replaced by a
+  dash, and the event type in the span header is translated.
+- Excel: the row limit (1,048,576) is checked before writing, with a clear
+  error.
+- `cableAttenuation` returns `null` for 1625 nm instead of the 1550 nm value.
+- `readTraceData` accepts `n2 ≠ n`; `parseRegistries` rejects a bare JSON array
+  and accepts only `{kind, entries}` or the envelope.
+
+### Interface, API and build
+
+- Scanning a drive root from the interface: on a 400 `confirmRoot` the UI asks
+  for confirmation and retries with `confirmRoot: true`; dragging a file out of
+  a drive root needs a separate confirmation.
+- Unreadable folders during a scan are reported as warnings in the CLI and GUI
+  instead of being lost.
+- `revealPath`/`openUrl` report launch failures; `/api/reveal` answers 400 when
+  the file manager did not open.
+- The `cli` alias works in the Electron build (`--cli`/`cli`), not only in the
+  NSIS launcher.
+- The SEA build requires Windows and Node 24.x; `desktop/build.mjs` packages
+  only with explicit `--package`/`--win`/`--linux`.
+- The EN page is translated segment by segment instead of a global substring
+  replacement.
+- The state directory and the port/token files are created with 0700/0600
+  permissions; the `XDG_RUNTIME_DIR` fallback checks the owner and the type of
+  the directory.
+- Lint passes from the repository root and from `exporter` (CommonJS files are
+  linted too).
+
+### Tests and documentation
+
+- Regex checks of source text were replaced by behavioural tests: the API
+  token, the Electron window lifecycle, the launcher build, the CI workflow and
+  the NSIS launcher (metacharacters, the `cli` alias).
+- The CDP test covers three scenarios: scan → open a trace → auto-detect →
+  export.
+- Detection is tested on real fixtures; SOR range checks, the time budget and
+  reports gained tests.
+- README, CHANGELOG, `desktop/README.txt` and `notes` were updated: detection
+  is experimental, the honest metrics are stated, `reflectionHeightDb` is
+  documented, and the unpacked build size is corrected.
+
 ## 1.8.0
 
 - Event auto-detection on a reflectogram: the "Auto-detect" button in the event
@@ -17,9 +108,8 @@ version can do is described in [README.en.md](README.en.md).
   floor from the lowest stable level (median and MAD), the signal as 6 dB above
   it, loss steps as the difference of the medians before and after a point at 6σ
   significance and from 0.05 dB, reflections as peaks 1.5 dB above the trend.
-  The far end is the last sample that still carries signal and always gets a
-  negative reflection, so the fibre length and loss are computed as from an
-  instrument record.
+  The far-end definition and the reflection estimate were reworked in 1.8.1
+  (see above).
 - Thresholds are configurable: `--min-loss`, `--min-reflection`,
   `--noise-margin`, `--step-sigma`, `--min-spacing` in the CLI and an `options`
   object in the API.

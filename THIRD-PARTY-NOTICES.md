@@ -11,8 +11,8 @@ OpenSTV itself is licensed under the MIT License (see `LICENSE`).
 
 | Component | Used for | License | Source |
 |---|---|---|---|
-| Node.js | runtime of the SEA executables (`OpenSTV.exe`, `OpenSTV-cli.exe`) | MIT | <https://github.com/nodejs/node> |
-| Electron | desktop window (`desktop/dist/OpenSTV.exe`) | MIT | <https://github.com/electron/electron> |
+| Node.js | runtime inside Electron and the SEA executables (`exporter/dist/OpenSTV.exe`, `OpenSTV-cli.exe`; manual builds) | MIT | <https://github.com/nodejs/node> |
+| Electron | desktop window (`desktop/dist/OpenSTV.exe`; the same file runs `--cli`/`cli`) | MIT | <https://github.com/electron/electron> |
 | Chromium | rendering engine inside Electron | BSD-3-Clause and other licenses | <https://www.chromium.org/Home> |
 | exceljs | Excel (`.xlsx`) export | MIT | <https://github.com/exceljs/exceljs> |
 | esbuild | bundling for the SEA and Electron builds | MIT | <https://github.com/evanw/esbuild> |

@@ -1,10 +1,13 @@
 // Build script for the desktop app.
 //
-//   node build.mjs            bundle only (app/main.cjs)
-//   node build.mjs --package  bundle, package win-unpacked, then build
-//                             dist/OpenSTV.exe with the NSIS launcher
-//   node build.mjs --linux    bundle and package AppImage + deb (on any host;
-//                             electron-builder needs its Linux tooling)
+//   node build.mjs            bundle only (app/main.cjs) — on every platform
+//   node build.mjs --package  Windows only: bundle, package win-unpacked, then
+//                             build dist/OpenSTV.exe with the NSIS launcher
+//   node build.mjs --linux    Linux only: bundle and package AppImage + deb
+//                             (electron-builder needs its Linux tooling)
+//
+// Packaging is never implied by the host OS: `--linux` and `--package`/`--win`
+// are explicit and refused on the wrong platform (see build-args.mjs).
 //
 // The final exe is a thin NSIS launcher: the first run unpacks the Electron app
 // into %LOCALAPPDATA%\OpenSTV\<version> and starts it; later runs start the
@@ -12,13 +15,22 @@
 // because it deletes the unpacked files on every launch (see notes/07).
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, copyFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { VERSION } from "../exporter/src/version.mjs";
+import { desktopBuildMode } from "./build-args.mjs";
+import { buildLauncherExe } from "./launcher.mjs";
 
 const here = import.meta.dirname;
-const linuxMode = process.argv.includes("--linux") || (process.platform === "linux" && !process.argv.includes("--win"));
-const packageMode = process.argv.includes("--package") || linuxMode;
+let mode;
+try {
+  mode = desktopBuildMode(process.argv);
+} catch (e) {
+  console.error(`desktop build: ${e.message}`);
+  process.exit(1);
+}
+const linuxMode = mode.linux;
+const packageMode = mode.package;
 
 const distDir = join(here, "dist");
 const appOutDir = join(here, "build", "out", "win-unpacked");
@@ -75,25 +87,6 @@ function findMakensis(root, depth = 0) {
     if (found) return found;
   }
   return null;
-}
-
-// NSIS produces a GUI-subsystem executable. The launcher also serves
-// `OpenSTV.exe --cli ...`, where cmd/PowerShell must wait for the process and
-// read its output. A console subsystem does that; the NSIS script calls
-// FreeConsole() in GUI mode so a normal double-click does not leave a console.
-function useConsoleSubsystem(file) {
-  const buf = readFileSync(file);
-  const peOffset = buf.readUInt32LE(0x3c);
-  const subsystemOffset = peOffset + 0x5c;
-  const current = buf.readUInt16LE(subsystemOffset);
-  if (current !== 2 && current !== 3) {
-    throw new Error(`unexpected PE subsystem ${current} in ${file}`);
-  }
-  if (current !== 3) {
-    buf.writeUInt16LE(3, subsystemOffset);
-    writeFileSync(file, buf);
-    console.log(`      launcher subsystem ${current} -> 3 (console, detached in GUI mode)`);
-  }
 }
 
 console.log("[1/4] bundling src/main.mjs -> app/main.cjs");
@@ -188,9 +181,6 @@ if (!existsSync(join(appOutDir, "OpenSTV.exe"))) {
 }
 
 console.log("[4/4] building dist/OpenSTV.exe (NSIS launcher)");
-// A fresh checkout has no dist folder, and makensis will not create it:
-// without this it fails with "Can't open output file".
-mkdirSync(distDir, { recursive: true });
 const makensis =
   process.env.NSIS ??
   findMakensis(join(here, ".cache", "builder", "nsis-3.0.4.1")) ??
@@ -204,20 +194,11 @@ if (!makensis) {
   process.exit(1);
 }
 
-run(makensis, [
-  "/V2",
-  `/DOUTFILE=${exePath}`,
-  `/DSOURCEDIR=${appOutDir}`,
-  `/DICON=${icon}`,
-  `/DAPPVERSION=${version}`,
-  nsiPath,
-]);
-
-useConsoleSubsystem(exePath);
-
-if (!existsSync(exePath)) {
-  console.error(`launcher build failed: ${exePath} not found`);
+let size;
+try {
+  size = buildLauncherExe({ distDir, exePath, appOutDir, icon, nsiPath, version, makensis, run });
+} catch (e) {
+  console.error(e.message);
   process.exit(1);
 }
-const size = statSync(exePath).size;
 console.log(`done: ${exePath} (${(size / 1024 / 1024).toFixed(1)} MiB, version ${version})`);

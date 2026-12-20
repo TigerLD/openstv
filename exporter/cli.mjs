@@ -185,7 +185,6 @@ async function cmdDetect(files, flags) {
       outDir: String(outDir),
       options,
       dryRun,
-      mark: { version: VERSION, date: new Date().toISOString(), operations: "event-edit" },
       onProgress: (_i, _total, item) => {
         if (quiet) return;
         if (item && item.ok) console.log(`${dryRun ? "plan" : "ok  "} ${basename(item.file)} -> ${item.out}`);
@@ -231,7 +230,13 @@ async function cmdGui(flags) {
     const running = await findRunningInstance();
     if (running) {
       const url = `${running.url}?token=${running.token}`;
-      if (flags["no-browser"] !== true) openBrowserUrl(url);
+      if (flags["no-browser"] !== true) {
+        try {
+          await openBrowserUrl(url);
+        } catch (e) {
+          console.error(translator("ru")("api.cantOpenBrowser", { error: e.message }));
+        }
+      }
       console.log(`OpenSTV уже запущен: ${url}`);
       return;
     }
@@ -296,7 +301,11 @@ async function main() {
     process.exit(2);
   }
 
-  const files = collect(positional);
+  const collectWarnings = [];
+  const files = collect(positional, { warnings: collectWarnings });
+  for (const w of collectWarnings) {
+    console.error(`[warn] ${w.path}: папка недоступна (${w.error})`);
+  }
   if (files.length === 0) fatal("не найдено ни одного файла трасс", 1);
 
   if (cmd === "transform") {
