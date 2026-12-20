@@ -13,7 +13,6 @@
 // into %LOCALAPPDATA%\OpenSTV\<version> and starts it; later runs start the
 // already unpacked copy. electron-builder's own `portable` target is not used
 // because it deletes the unpacked files on every launch (see notes/07).
-import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, copyFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -21,6 +20,9 @@ import { VERSION } from "../exporter/src/version.mjs";
 import { desktopBuildMode } from "./build-args.mjs";
 import { buildLauncherExe } from "./launcher.mjs";
 
+// Check the flags and version before loading esbuild: a refused invocation
+// must explain itself even where npm dependencies of the desktop app are not
+// installed (for instance the repository test job).
 const here = import.meta.dirname;
 let mode;
 try {
@@ -89,6 +91,7 @@ function findMakensis(root, depth = 0) {
   return null;
 }
 
+const { build } = await import("esbuild");
 console.log("[1/4] bundling src/main.mjs -> app/main.cjs");
 await build({
   entryPoints: [join(here, "src", "main.mjs")],

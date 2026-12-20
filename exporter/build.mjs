@@ -7,22 +7,24 @@
 // postject rewrites bytes of the copied node.exe in place, which invalidates
 // Node's own Authenticode signature: the produced OpenSTV.exe is unsigned and
 // must be signed separately if it is distributed (notes/06-openstv-exe.md).
-import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync, readFileSync, statSync, rmSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import postject from "postject";
 import { seaBuildHost } from "./build-host.mjs";
 
 // Refuse to copy an ELF/Mach-O interpreter or a mismatched Node major before
-// anything is built (see build-host.mjs).
+// anything is built or loaded (see build-host.mjs). The bundler and the
+// injector are imported only after the host check so that the refusal does
+// not depend on installed dependencies.
 try {
   seaBuildHost();
 } catch (e) {
   console.error(`OpenSTV SEA build: ${e.message}`);
   process.exit(1);
 }
+const { build } = await import("esbuild");
+const { default: postject } = await import("postject");
 
 const root = dirname(fileURLToPath(import.meta.url));
 const buildDir = join(root, "build");
