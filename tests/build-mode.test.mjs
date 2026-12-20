@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,6 +63,23 @@ test("the desktop build script refuses contradictory or foreign-platform flags",
   const refused = run("desktop/build.mjs", foreign);
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /only runs on (Windows|Linux)/);
+});
+
+test("the desktop bundle resolves app files next to itself", {
+  skip: existsSync(join(root, "desktop", "node_modules", "esbuild"))
+    ? false
+    : "desktop dependencies are not installed",
+}, () => {
+  // Run the real build options, then the bundle itself: `--cli` resolves
+  // cli.cjs relative to the bundle, so a wrong app folder fails here instead
+  // of only in a packaged Windows build.
+  const built = run("desktop/build.mjs", []);
+  assert.equal(built.status, 0, built.stderr);
+  const helped = spawnSync(process.execPath, [join(root, "desktop", "app", "main.cjs"), "--cli", "--help"], {
+    encoding: "utf8",
+  });
+  assert.equal(helped.status, 0, helped.stderr);
+  assert.match(helped.stdout, /--help/);
 });
 
 test("the SEA build refuses a non-Windows host before touching the PE file", () => {

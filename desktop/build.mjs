@@ -103,6 +103,11 @@ await build({
   // unzipper only loads @aws-sdk/client-s3 inside its S3 helper, which the
   // reporter never calls; keep it external instead of bundling a cloud SDK.
   external: ["electron", "@aws-sdk/client-s3"],
+  // The CommonJS output has no import.meta, and main.mjs needs its own file
+  // URL to find app/cli.cjs next to the bundle. Replace the empty import.meta
+  // with the URL of the bundle itself (the banner binds it to __filename).
+  define: { "import.meta.url": "__openstv_bundle_url" },
+  banner: { js: 'const __openstv_bundle_url = require("node:url").pathToFileURL(__filename).href;' },
   legalComments: "none",
   logLevel: "warning",
 });

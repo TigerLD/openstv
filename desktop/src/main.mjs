@@ -17,9 +17,10 @@ import { navigationDecision, windowOpenDecision } from "./navigation.mjs";
 import { cliInvocation, sorArgument } from "./args.mjs";
 import { focusSecondInstance, loadInterface, wireWebContents } from "./lifecycle.mjs";
 
-// Bundled as CommonJS (app/main.cjs) by desktop/build.mjs. esbuild turns
-// import.meta.url into the file URL of the bundle, so the app folder resolves
-// the same way in the source, the bundle and the packaged app.
+// Bundled as CommonJS (app/main.cjs) by desktop/build.mjs. esbuild empties
+// import.meta in a CommonJS output, so build.mjs replaces import.meta.url there
+// with the file URL of the bundle. The same expression works in the source
+// (plain ESM) and in the packaged app.
 const here = dirname(fileURLToPath(import.meta.url));
 
 // `OpenSTV.exe --cli ...` (and `OpenSTV.exe cli ...`, normalized by the
